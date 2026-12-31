@@ -1,0 +1,94 @@
+"use strict";
+const code = location.hash.slice(1).toUpperCase();
+const CLE = "bt-joueur-" + code;
+let moi = memoire.lire(CLE), monId = null, etat = null, edition = false, finBlocage = 0, tic, avant = "", lien = null;
+
+function montrer(quoi) { for (const x of ["inscription", "message", "jeu"]) $(x).hidden = x !== quoi; if (quoi !== "jeu") document.body.classList.remove("moi"); }
+function arret(titre, texte) { $("m-titre").textContent = titre; $("m-texte").textContent = texte; montrer("message"); }
+
+function recevoir(m) {
+  if (m.t === "inconnue") return arret("Partie introuvable", "Ce code ne correspond à aucune partie. Scanne à nouveau le QR code affiché sur la télé.");
+  if (m.t === "erreur") return void ($("info").textContent = m.texte);
+  if (m.t === "moi") { monId = m.id; if (monId) edition = false; }
+  if (m.t === "etat") etat = m;
+  if (etat) afficher();
+}
+
+function afficher() {
+  const j = etat.joueurs.find(x => x.id === monId);
+  if (!j || edition) return inscription(j);
+  montrer("jeu");
+  const equipe = etat.equipes.find(q => q.id === j.equipe), camp = equipe || j, buzz = etat.joueurs.find(x => x.id === etat.buzz);
+  if (etat.phase !== "lecture") appui = 0;
+  lien.rythme(etat.phase === "lecture" ? 2000 : 10000);
+  finBlocage = Date.now() + j.bloque;
+  document.body.style.setProperty("--camp", camp.couleur);
+  $("qui").textContent = equipe ? j.nom + ", " + equipe.nom : j.nom;
+  $("score").textContent = camp.score;
+  const aMoi = etat.phase === "buzz" && etat.buzz === j.id;
+  if (aMoi && avant !== "moi") { try { navigator.vibrate([200, 80, 200]); } catch {} }
+  avant = aMoi ? "moi" : "";
+  document.body.classList.toggle("moi", aMoi);
+  $("mot").textContent = aMoi ? "À TOI" : "BUZZ";
+  clearInterval(tic);
+  const dire = () => {
+    if (appui) return; // buzz parti, on attend le verdict du serveur
+    $("dome").classList.remove("envoye");
+    const reste = Math.ceil((finBlocage - Date.now()) / 1000), libre = etat.phase === "lecture" && reste <= 0;
+    $("dome").disabled = !libre;
+    const phrase = aMoi ? "À toi de répondre !"
+      : etat.phase === "buzz" ? (buzz ? buzz.nom : "Quelqu'un") + " répond…"
+      : reste > 0 ? "Raté ! Encore " + reste + " s"
+      : libre ? "Buzze dès que tu as trouvé !"
+      : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
+    if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
+    if (reste <= 0) clearInterval(tic);
+  };
+  if (j.bloque) tic = setInterval(dire, 200);
+  dire();
+}
+
+let equipesVues = "";
+function inscription(j) {
+  montrer("inscription");
+  if (!$("nom").value) $("nom").value = j ? j.nom : moi && moi.nom || "";
+  const vues = JSON.stringify(etat.equipes.map(q => [q.id, q.nom]));
+  if (vues === equipesVues) return;
+  equipesVues = vues;
+  const coche = document.querySelector("[name=equipe]:checked"), choisie = coche ? coche.value : j && j.equipe || "";
+  $("equipes").hidden = !etat.equipes.length;
+  $("equipes").replaceChildren($("equipes").firstElementChild, ...(etat.equipes.length ? [...etat.equipes, { id: "", nom: "Je joue seul", couleur: "#ffffff" }] : []).map(q => {
+    const l = creer("label", { className: "equipe" }, creer("input", { type: "radio", name: "equipe", value: q.id, checked: q.id === choisie, required: true }), q.nom);
+    l.style.setProperty("--camp", q.couleur);
+    return l;
+  }));
+  if (!coche && !j) for (const r of document.querySelectorAll("[name=equipe]")) r.checked = false; // on fait choisir, on ne devine pas
+}
+
+$("f-nom").onsubmit = e => {
+  e.preventDefault();
+  const nom = $("nom").value.trim(), r = document.querySelector("[name=equipe]:checked");
+  if (!nom) return;
+  moi = { cle: moi && moi.cle || crypto.randomUUID(), nom };
+  memoire.garder(CLE, moi);
+  if (!lien.envoyer({ t: "rejoindre", cle: moi.cle, nom, equipe: r ? r.value : null })) $("info").textContent = "Pas encore connecté, réessaie dans un instant.";
+  resterAllume();
+};
+$("changer").onclick = () => { edition = true; equipesVues = ""; $("nom").value = ""; $("equipes").replaceChildren($("equipes").firstElementChild); afficher(); };
+let appui = 0;
+const buzzer = () => { // le téléphone réagit tout de suite, sans attendre la réponse du serveur
+  if ($("dome").disabled || Date.now() - appui < 1500 || !lien.envoyer({ t: "buzz" })) return;
+  appui = Date.now();
+  $("dome").classList.add("envoye"); $("dit").textContent = "Buzz !";
+  try { navigator.vibrate(40); } catch {}
+  setTimeout(() => { if (appui && Date.now() - appui >= 1500) { appui = 0; if (etat) afficher(); } }, 1550);
+};
+$("dome").addEventListener("pointerdown", buzzer); // à l'appui, pas au relâchement
+$("dome").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) buzzer(); });
+$("dome").addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("pointerdown", () => { if (monId) resterAllume(); }, { once: true });
+
+if (/^[A-Z]{4}$/.test(code)) lien = liaison(code, () => ({ t: "bonjour", cle: moi && moi.cle }), recevoir, ok => { $("coupure").hidden = ok; if (!ok) $("dome").disabled = true; },
+  ms => { $("reseau").textContent = "Réseau : " + ms + " ms" + (ms > 250 ? ", un peu lent" : ""); });
+else arret("Il manque le code", "Scanne le QR code affiché sur la télé.");
+addEventListener("hashchange", () => location.reload());

@@ -1,0 +1,9 @@
+# VPS sans Traefik : le jeu écoute seulement en local, Nginx ou Caddy s'occupe du HTTPS (voir README.md)
+services:
+  blind-test:
+    build: .
+    restart: unless-stopped
+    volumes: ["parties:/donnees"]
+    ports: ["127.0.0.1:8787:8787"]
+volumes:
+  parties:

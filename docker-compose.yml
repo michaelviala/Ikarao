@@ -1,0 +1,18 @@
+# Hostinger Docker Manager avec Traefik : le jeu répond sur https://<nom du projet>.<TRAEFIK_HOST>
+services:
+  blind-test:
+    build: .
+    restart: unless-stopped
+    volumes: ["parties:/donnees"]
+    networks: [traefik-proxy]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${COMPOSE_PROJECT_NAME}.${TRAEFIK_HOST}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=8787"
+volumes:
+  parties:
+networks:
+  traefik-proxy:
+    external: true

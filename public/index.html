@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1420a0">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Blind test</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p class="coupure" id="coupure" role="status" hidden>Connexion perdue, on réessaie…</p>
+
+<main class="accueil" id="accueil" hidden>
+  <h1>Blind test</h1>
+  <p class="note">Ouvre cette page sur l'écran que tout le monde regarde. Les joueurs scannent le QR code et leur téléphone devient un buzzer.</p>
+  <button class="b fort" id="creer">Créer une partie</button>
+  <p class="info" id="a-info" role="alert"></p>
+  <div><p>Tu viens jouer ? Tape le code affiché sur la télé.</p><br>
+  <form id="f-code"><input id="code-saisi" maxlength="4" autocomplete="off" aria-label="Code de la partie" placeholder="CODE" pattern="[A-Za-z]{4}" required><button class="b">Rejoindre</button></form></div>
+</main>
+
+<div id="partie" hidden>
+  <div class="scene" id="scene">
+    <div class="video"><div id="lecteur"></div></div>
+    <div class="bandeau commande">
+      <p id="dit" role="status"></p>
+      <div class="actions" id="actions"></div>
+    </div>
+    <aside class="cote">
+      <ol class="scores" id="scores" aria-label="Scores"></ol>
+      <div class="rejoindre"><span>Scanne pour jouer</span><div class="qr" id="qr"></div><span class="code" id="code"></span></div>
+    </aside>
+  </div>
+
+  <div class="admin">
+    <section>
+      <h2>Playlist</h2>
+      <form id="f-video" class="ligne"><input id="liens" autocomplete="off" aria-label="Lien YouTube" placeholder="Colle un ou plusieurs liens YouTube"><button class="b fort">Ajouter</button></form>
+      <p class="info" id="v-info" role="status"></p>
+      <ul class="liste" id="videos"></ul>
+    </section>
+    <section>
+      <h2>Équipes</h2>
+      <ul class="liste" id="equipes"></ul>
+      <form id="f-equipe" class="ligne"><input id="e-nom" maxlength="20" autocomplete="off" aria-label="Nom de l'équipe" placeholder="Nom de l'équipe"><button class="b">Ajouter</button></form>
+      <h2>Joueurs</h2>
+      <ul class="liste" id="joueurs"></ul>
+      <form id="f-joueur" class="ligne"><input id="j-nom" maxlength="20" autocomplete="off" required aria-label="Nom d'un joueur sans téléphone" placeholder="Joueur sans téléphone"><button class="b">Ajouter</button></form>
+    </section>
+    <section>
+      <h2>Règles</h2>
+      <label class="reglage">Points par bonne réponse<input id="r-points" type="number" min="1" max="100" inputmode="numeric"></label>
+      <label class="reglage">Blocage après une erreur, en secondes<input id="r-blocage" type="number" min="0" max="60" inputmode="numeric"></label>
+      <button class="b" id="zero">Remettre les scores à zéro</button>
+      <div id="bloc-tele">
+        <h2>Télécommande</h2><br>
+        <p class="note">Pour piloter la partie depuis ton téléphone. Garde ce code pour toi&nbsp;: il donne tous les droits sur la partie.</p><br>
+        <button class="b" id="voir-tele">Afficher le QR code de la télécommande</button>
+        <div class="qr" id="qr-tele" hidden></div>
+      </div>
+      <button class="lien" id="quitter">Créer une autre partie</button>
+    </section>
+  </div>
+</div>
+<script src="qrcode.js"></script>
+<script src="commun.js"></script>
+<script src="hote.js"></script>
+</body>
+</html>
