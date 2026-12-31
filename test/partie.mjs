@@ -48,6 +48,7 @@ await tv.evaluate(()=>P.set(0));await w(300);console.log('fin:',await tv.textCon
 await page('monde');await tv.fill('#j-nom','Mamie');await tv.click('#f-joueur button');await w(200);
 await tv.click('#joueurs li:nth-child(1) .lien');await tv.click('#joueurs li:nth-child(1) .lien');await w(300);assert(await ph[0].isVisible('#inscription'));
 await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/6.png',fullPage:true});
+await tv.evaluate(()=>scrollTo(0,0));await tv.click('#agrandir');await w(600);await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/qr.png'});assert(await tv.evaluate(()=>{const q=document.querySelector('#qr-grand').getBoundingClientRect(),g=document.querySelector('#grand');return !!document.fullscreenElement&&g.scrollHeight<=innerHeight&&q.left>innerWidth*.2&&q.right<innerWidth*.8&&q.top>=0}));await tv.click('#grand');await w(500);assert(await tv.evaluate(()=>!document.fullscreenElement&&document.querySelector('#grand').hidden));
 await tv.click('text=Plein écran');await w(500);assert(await tv.evaluate(()=>!!document.fullscreenElement));await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/7.png'});
 const x=await mk(ctx);await x.goto(B+'/#tele.'+code+'.faux');await w(400);assert(await x.isVisible('#accueil'));
 await x.goto(B+'/jouer#ZZZZ');await w(500);console.log(await x.textContent('#message'));

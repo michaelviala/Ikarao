@@ -32,6 +32,7 @@ function demarrer() {
   $("bloc-tele").hidden = !!tele;
   $("code").textContent = partie.code;
   qr($("qr"), location.origin + "/jouer#" + partie.code);
+  qr($("qr-grand"), location.origin + "/jouer#" + partie.code); $("site").textContent = location.host; $("code-grand").textContent = partie.code;
   qr($("qr-tele"), location.origin + "/#tele." + partie.code + "." + partie.jeton);
   lien = liaison(partie.code, () => ({ t: "admin", jeton: partie.jeton, ecran: !tele }), recevoir, ok => { $("coupure").hidden = ok; });
   if (!tele) chargerYouTube();
@@ -144,6 +145,11 @@ const bouton = (texte, quand, classe = "b") => { const b = creer("button", { typ
 const verdict = v => dire({ t: "juger", verdict: v, id: etat.tour });
 const secondes = ms => (ms / 1000).toFixed(2).replace(".", ",") + " s";
 function pleinEcran() { document.fullscreenElement ? document.exitFullscreen() : $("scene").requestFullscreen().catch(() => {}); }
+// QR code en grand, au centre : lisible de loin, et à l'écart des boutons que l'appareil pose sur les bords
+let pleinPourQr = false;
+$("agrandir").onclick = () => { $("grand").hidden = false; $("grand").focus(); if (!document.fullscreenElement && document.fullscreenEnabled) { pleinPourQr = true; pleinEcran(); } };
+$("grand").onclick = () => { $("grand").hidden = true; if (pleinPourQr && document.fullscreenElement) document.exitFullscreen(); pleinPourQr = false; };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("grand").hidden) $("grand").click(); });
 document.addEventListener("fullscreenchange", () => etat && afficher());
 
 function dessinerReponses() { // les buzz, du plus rapide au plus lent
