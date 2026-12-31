@@ -15,6 +15,7 @@ const code=await tv.textContent('#code');
 await tv.fill('#a-theme','Pop');await tv.fill('#a-periode','années 80');await tv.fill('#a-tags','facile, Tubes');await tv.fill('#liens','https://youtu.be/dQw4w9WgXcQ?si=x https://www.youtube.com/watch?v=9bZkp7q19f0&t=3');await tv.click('#f-video button');
 await tv.waitForSelector('#catalogue li:nth-child(2)');assert.equal(await tv.locator('#videos li').count(),2);await page('monde');console.log(await tv.textContent('#v-info'));
 for(const n of ['Les Rouges','Les Verts']){await tv.fill('#e-nom',n);await tv.click('#f-equipe button');}
+await page('regles');await tv.selectOption('#r-mode','pause');await w(200);await page('monde');
 await tv.click('.teinte >> nth=0');await w(200);assert.notEqual(await tv.locator('#scores li b').first().evaluate(e=>getComputedStyle(e.closest('li')).backgroundColor),'rgb(255, 225, 74)');const ph=[];const ctx={viewport:{width:390,height:780},hasTouch:true,isMobile:true};
 for(const [n,t] of [['Léa',0],['Paul',0],['Inès',1],['Max',2]]){const p=await mk(ctx);await p.goto(B+'/jouer#'+code);await p.waitForSelector('.equipe');await p.fill('#nom',n);await p.locator('.equipe').nth(t).click();if(!ph.length)await p.screenshot({path:(process.env.IMAGES||'/tmp')+'/1.png'});await p.click('#f-nom .b');await p.waitForSelector('#dome',{state:'visible'});ph.push(p)}
 const dis=i=>ph[i].isDisabled('#dome'),dit=i=>ph[i].textContent('#dit');

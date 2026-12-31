@@ -2,13 +2,13 @@
 /* Lit dans un titre ce qui y est écrit : thème, période, tags. Rien n'est deviné au-delà des mots du titre. */
 const sansAccent = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’`´]/g, "'");
 const REPERES = [ // le premier trouvé devient le thème, les autres deviennent des tags
-  ["Culture générale", /\b(culture g|culture gene?rale?s?)\b/], ["Noël", /\b(noel|christmas|xmas)\b/], ["Tubes de l'été", /\b(l'? ?ete|d'? ?ete|summer)\b/], ["Disney", /\b(disney|pixar)\b/],
+  ["Culture générale", /\b(culture g|culture gene?rale?s?)\b/], ["Noël", /\b(noel|christmas|xmas)\b/], ["Fête", /\b(nouvel an|reveillon|faire la fete|ambiance de fetes?)\b/], ["Tubes de l'été", /\b(l'? ?ete|d'? ?ete|summer)\b/], ["Disney", /\b(disney|pixar)\b/],
   ["Dessins animés", /\b(dessins? animes?|cartoons?|mangas?|animes)\b/], ["Films", /\b(films?|cinema|movies?)\b/], ["Séries", /\b(series?|sitcoms?)\b/],
   ["Jeux vidéo", /\b(jeux? videos?|video ?games?)\b/], ["Publicités", /\b(pubs?|publicites?)\b/], ["Rap", /\b(rap|hip[ -]?hop)\b/],
   ["Rock", /\b(rock|hard ?rock|metal)\b/], ["Disco", /\bdisco\b/], ["Électro", /\b(electro|techno|dance|house)\b/], ["Reggae", /\breggae\b/],
   ["Pop", /\bpop\b/], ["Chanson française", /\b(chansons?|varietes?|musiques?|tubes?|titres?) fran[cç]/]
 ];
-const ETIQUETTES = [["géographie", /\b(geographie|capitales?|drapeaux?)\b/], ["histoire", /\b(quiz+|questions).*\bhistoire\b/], ["sport", /\b(sports?|football)\b/], ["animaux", /\b(animal|animaux)\b/], ["vrai ou faux", /\bvrai (ou|\/) faux\b/],
+const ETIQUETTES = [["géographie", /\b(geographie|capitales?|drapeaux?)\b/], ["histoire", /\b(quiz+|questions).*\bhistoire\b/], ["sport", /\b(sports?|football)\b/], ["animaux", /\b(animal|animaux)\b/], ["tubes", /\b(hits?|tubes?|plus ecoutee?s)\b(?! de l)/], ["vrai ou faux", /\bvrai (ou|\/) faux\b/],
   ["facile", /\bfaciles?\b/], ["moyen", /\b(niveau )moyen\b/], ["difficile", /\b(difficiles?|expert|hardcore|impossible)\b/], ["français", /\bfrancais(e|es)?\b/],
   ["international", /\b(international(e|es)?|internationaux)\b/], ["enfants", /\b(enfants?|kids)\b/], ["toutes générations", /\btoutes? (les )?generations?\b/], ["tous genres", /\b(tout genre|tous (les )?genres|tous styles)\b/]];
 const COMPTES = "(?!\\s*(?:extraits?|titres?|chansons?|musiques?|generiques?|questions?|tubes?|hits?|morceaux|sons?|films?|series?|classiques?|min|sec|%|\\d))";

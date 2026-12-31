@@ -29,6 +29,7 @@
         <button class="b fort" id="vers-biblio">Ajouter des vidéos</button>
       </div>
     </div>
+    <section class="reponses" id="bloc-reponses" aria-label="Buzz, du plus rapide au plus lent" hidden><ol id="reponses"></ol></section>
     <div class="bandeau commande">
       <p id="dit" role="status"></p>
       <div class="actions" id="actions"></div>
@@ -71,8 +72,9 @@
       <label class="large">Rechercher<input id="q" type="search" autocomplete="off" placeholder="Titre, thème, tag ou année"></label>
       <label>Thème<select id="q-theme"></select></label>
       <label>Époque<select id="q-epoque"></select></label>
-      <label>Trier par<select id="q-tri"><option value="ajout">Ajout récent</option><option value="titre">Titre</option><option value="theme">Thème</option><option value="annee">Année</option></select></label>
+      <label>Trier par<select id="q-tri"><option value="vues">Les plus vues</option><option value="ajout">Ajout récent</option><option value="titre">Titre</option><option value="theme">Thème</option><option value="annee">Année</option></select></label>
     </div>
+    <p class="note" id="sans-cle" hidden>Pour afficher et trier par nombre de vues, il faut une clé Google. <button class="lien" id="vers-cle">Ajouter la clé</button></p>
     <div class="tags" id="q-tags" role="group" aria-label="Filtrer par tag"></div>
     <div class="ligne"><p class="note grandit" id="b-compte" role="status"></p><button class="lien" id="effacer" hidden>Effacer les filtres</button><button class="b" id="tout">Tout mettre dans la playlist</button></div>
     <ul class="liste catalogue" id="catalogue"></ul>
@@ -96,7 +98,8 @@
     <div>
       <h2>Règles</h2>
       <label class="reglage">Points par bonne réponse<input id="r-points" type="number" min="1" max="100" inputmode="numeric"></label>
-      <label class="reglage">Blocage après une erreur, en secondes<input id="r-blocage" type="number" min="0" max="60" inputmode="numeric"></label>
+      <label class="reglage">Quand un joueur buzze<select id="r-mode"><option value="fin">La vidéo continue</option><option value="pause">La vidéo s'arrête</option></select></label>
+      <label class="reglage" id="l-blocage">Blocage après une erreur, en secondes<input id="r-blocage" type="number" min="0" max="60" inputmode="numeric"></label>
       <button class="b" id="zero">Remettre les scores à zéro</button>
       <h2>Nouvelle soirée</h2>
       <p class="note">Retire les joueurs et remet les scores à zéro. La bibliothèque, la playlist et les équipes restent.</p>
@@ -109,6 +112,11 @@
         <button class="b" id="voir-tele">Afficher le QR code de la télécommande</button>
         <div class="qr" id="qr-tele" hidden></div>
       </div>
+      <h2>Nombre de vues YouTube</h2>
+      <p class="note">YouTube ne donne ce chiffre qu'avec une clé Google à ton nom. Dans la <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">console Google</a>, active « YouTube Data API v3 », crée une clé API, puis colle-la ici. Elle reste sur ton serveur et n'est jamais réaffichée.</p>
+      <form id="f-cle" class="ligne"><input id="cle" type="password" autocomplete="off" required aria-label="Clé API Google" placeholder="Clé API Google"><button class="b">Enregistrer</button></form>
+      <p class="info" id="cle-etat" role="status"></p>
+      <button class="lien" id="oter-cle" hidden>Retirer la clé</button>
       <h2>Copie de la bibliothèque</h2>
       <p class="note">Garde un fichier de sauvegarde, ou recharge celui d'une autre partie.</p>
       <div class="actions"><button class="b" id="exporter">Télécharger</button><button class="b" id="importer">Charger un fichier</button><input type="file" id="fichier" accept=".json,application/json" hidden></div>

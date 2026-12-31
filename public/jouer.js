@@ -18,19 +18,22 @@ function afficher() {
   const j = etat.joueurs.find(x => x.id === monId);
   if (!j || edition) return inscription(j);
   montrer("jeu");
+  const fin = etat.reglages.mode === "fin", ma = etat.reponses.find(r => r.id === j.id);
   const equipe = etat.equipes.find(q => q.id === j.equipe), camp = equipe || j, buzz = etat.joueurs.find(x => x.id === etat.buzz);
-  if (etat.phase !== "lecture") appui = 0;
+  if (etat.phase !== "lecture" || ma) appui = 0;
   lien.rythme(etat.phase === "lecture" ? 2000 : 10000);
   finBlocage = Date.now() + j.bloque;
   document.body.style.setProperty("--camp", camp.couleur);
   $("qui").textContent = equipe ? j.nom + ", " + equipe.nom : j.nom;
   $("score").textContent = camp.score;
-  const aMoi = etat.phase === "buzz" && etat.buzz === j.id;
+  const aMoi = fin && etat.phase === "reponses" ? etat.tour === j.id : etat.phase === "buzz" && etat.buzz === j.id;
   if (aMoi && avant !== "moi") { try { navigator.vibrate([200, 80, 200]); } catch {} }
   avant = aMoi ? "moi" : "";
   document.body.classList.toggle("moi", aMoi);
   $("mot").textContent = aMoi ? "À TOI" : "BUZZ";
   clearInterval(tic);
+  if (fin) return sequence(ma, aMoi);
+  $("mot").classList.remove("temps");
   const dire = () => {
     if (appui) return; // buzz parti, on attend le verdict du serveur
     $("dome").classList.remove("envoye");
@@ -46,6 +49,24 @@ function afficher() {
   };
   if (j.bloque) tic = setInterval(dire, 200);
   dire();
+}
+
+/* Mode « réponses à la fin » : le buzz est noté avec son temps, la vidéo continue, et on répond à l'oral quand elle s'arrête */
+const secondes = ms => (ms / 1000).toFixed(2).replace(".", ",") + " s";
+function sequence(ma, aMoi) {
+  if (appui) return;
+  $("dome").classList.remove("envoye");
+  const libre = etat.phase === "lecture" && !ma, rang = etat.reponses.indexOf(ma) + 1, parle = etat.joueurs.find(x => x.id === etat.tour);
+  $("dome").disabled = !libre;
+  if (ma && !aMoi) $("mot").textContent = secondes(ma.temps);
+  $("mot").classList.toggle("temps", !!ma && !aMoi);
+  const phrase = aMoi ? "À toi de répondre !"
+    : ma && ma.faux ? "Raté !"
+    : etat.phase === "reponses" ? (parle ? parle.nom + " répond…" : "Personne n'a trouvé")
+    : ma ? (rang === 1 ? "Tu es le plus rapide !" : "Tu es " + rang + "e")
+    : libre ? "Buzze dès que tu as trouvé !"
+    : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
+  if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
 }
 
 let equipesVues = "";

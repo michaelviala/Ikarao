@@ -1,4 +1,4 @@
-// Serveur du blind test : une "Partie" par code, qui décide seule qui a buzzé en premier.
+// Serveur du blind test : une "Partie" par code, qui décide seule de l'ordre des buzz.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { WebSocketServer } = require("ws");
@@ -33,13 +33,33 @@ async function titre(v) {
   } catch { return { titre: null, statut: 0 }; }
 }
 
+// Nombre de vues de 50 vidéos au plus
+const JOUR = 24 * 3600 * 1000, API = process.env.YOUTUBE_API || "https://www.googleapis.com/youtube/v3";
+async function vues(ids, cle) {
+  try {
+    const r = await fetch(API + "/videos?part=statistics&maxResults=50&id=" + ids.join(","), { headers: { "X-goog-api-key": cle }, signal: AbortSignal.timeout(10000) }), d = await r.json();
+    if (r.ok) return { vues: new Map((d.items || []).filter(v => /^\d+$/.test(v.statistics?.viewCount)).map(v => [v.id, Number(v.statistics.viewCount)])) };
+    const m = JSON.stringify(d.error || {});
+    return { souci: /API_KEY_INVALID/.test(m) ? "cle" : /quota|rateLimit/i.test(m) ? "quota" : /accessNotConfigured|SERVICE_DISABLED/.test(m) ? "api" : r.status === 403 ? "refus" : "reseau" };
+  } catch { return { souci: "reseau" }; }
+}
+
+// Trajet d'un message du téléphone au serveur : la moitié de l'aller-retour habituel, mesuré par le serveur
+function mesurer(ws) { if (ws.readyState === 1 && !ws.ping0) { ws.ping0 = performance.now(); ws.ping(); } }
+function retard(ws) { const l = [...(ws.trajets || [])].sort((x, y) => x - y); return l.length ? Math.min(250, l[l.length >> 1] / 2) : 0; }
+
 class Partie {
-  constructor(etat) { this.e = etat; this.prises = new Set(); this.minuteur = null; }
+  constructor(etat) {
+    // mode « fin » : la vidéo continue, chaque buzz est noté avec son temps, on répond à l'oral à l'arrêt. Mode « pause » : le premier buzz arrête la vidéo.
+    const { points = 1, blocage = 10, mode = "fin" } = etat.reglages; etat.reglages = { points, blocage, mode };
+    etat.reponses ??= []; etat.manche ??= 0; etat.depart ??= 0; etat.arret ??= 0; // les buzz de la question en cours, et son chronomètre
+    this.e = etat; this.prises = new Set(); this.minuteur = null;
+  }
 
   static creer(code) {
     const p = new Partie({
       code, jeton: crypto.randomUUID(), phase: "attente", courant: null, lancement: 0, buzz: null,
-      reglages: { points: 1, blocage: 10 }, equipes: [], joueurs: [], videos: [], file: []
+      reglages: {}, equipes: [], joueurs: [], videos: [], file: []
     });
     p.garder();
     return p;
@@ -56,18 +76,20 @@ class Partie {
   // ---- Ce que chacun voit. Les secrets (jeton, clé des joueurs) ne sortent jamais d'ici. ----
   camp(j) { return this.e.equipes.find(q => q.id === j.equipe) || j; } // ce qui marque : l'équipe, sinon le joueur seul
 
+  tour() { const r = this.e.phase === "reponses" && this.e.reponses.find(x => !x.faux); return r ? r.id : null; } // à qui de répondre : le plus rapide qui ne s'est pas trompé
+
   diffuser(pour) { // la bibliothèque, plus lourde, ne part que si elle a changé : un buzz reste léger
     const e = this.e, maintenant = Date.now(), prises = [...this.prises];
     const infos = prises.map(p => p.info);
     const presents = new Set(infos.map(i => i.joueur));
     const bloque = c => Math.max(0, (c.bloque || 0) - maintenant);
     const commun = {
-      t: "etat", code: e.code, phase: e.phase, buzz: e.buzz, reglages: e.reglages,
+      t: "etat", code: e.code, phase: e.phase, buzz: e.buzz, reglages: e.reglages, manche: e.manche, reponses: e.reponses, tour: this.tour(),
       equipes: e.equipes.map(q => ({ id: q.id, nom: q.nom, couleur: q.couleur, score: q.score, bloque: bloque(q) })),
       joueurs: e.joueurs.map(j => ({ id: j.id, nom: j.nom, couleur: j.couleur, score: j.score, equipe: j.equipe, manuel: !j.cle, present: presents.has(j.id), bloque: bloque(this.camp(j)) }))
     };
     const pourJoueurs = JSON.stringify(commun);
-    const pourAdmin = JSON.stringify({ ...commun, file: e.file, courant: e.courant, lancement: e.lancement, ecran: infos.some(i => i.ecran) });
+    const pourAdmin = JSON.stringify({ ...commun, file: e.file, courant: e.courant, lancement: e.lancement, ecran: infos.some(i => i.ecran), vues: { cle: !!e.cleYT, souci: e.souciVues || "" } });
     const biblio = this.biblio || pour ? JSON.stringify({ t: "videos", videos: e.videos }) : null;
     if (biblio) prises.forEach((p, i) => { if (infos[i].admin && (this.biblio || p === pour)) p.send(biblio); });
     this.biblio = false;
@@ -81,7 +103,7 @@ class Partie {
     const change = m.t === "admin" || m.t === "bonjour" ? this.entrer(ws, m)
       : qui.admin ? this.commande(m)
       : m.t === "rejoindre" ? this.rejoindre(ws, m)
-      : qui.joueur ? this.joueur(qui.joueur, m) : false;
+      : qui.joueur ? this.joueur(qui.joueur, m, retard(ws)) : false;
     if (!change) return;
     this.diffuser(m.t === "admin" ? ws : null); // d'abord prévenir tout le monde, ensuite enregistrer
     this.garder();
@@ -91,6 +113,7 @@ class Partie {
     if (m.t === "admin") {
       if (m.jeton !== this.e.jeton) { ws.send(JSON.stringify({ t: "refus" })); return false; }
       ws.info = { admin: true, ecran: !!m.ecran };
+      setTimeout(() => this.actualiserVues());
       return true;
     }
     // Un téléphone déjà inscrit retrouve sa place grâce à sa clé.
@@ -121,16 +144,43 @@ class Partie {
     return j;
   }
 
-  joueur(jid, m) {
+  joueur(jid, m, retard) {
     const j = this.e.joueurs.find(x => x.id === jid);
-    return m.t === "buzz" && !!j && this.buzzer(j);
+    return m.t === "buzz" && !!j && this.buzzer(j, retard);
   }
 
-  buzzer(j) { // les messages arrivent un par un : le premier traité gagne, les suivants trouvent la phase "buzz"
+  buzzer(j, retard = 0) { // les messages arrivent un par un : le premier traité gagne, les suivants trouvent la phase "buzz"
     if (this.e.phase !== "lecture" || (this.camp(j).bloque || 0) > Date.now()) return false;
+    if (this.e.reglages.mode === "fin") {
+      if (this.e.reponses.some(r => r.id === j.id)) return false;
+      this.e.reponses.push({ id: j.id, temps: Math.max(0, Math.round(Date.now() - retard - this.e.depart)), faux: false }); // on retire le trajet du réseau, pour ne pas pénaliser un téléphone lent
+      this.e.reponses.sort((x, y) => x.temps - y.temps);
+      return true;
+    }
     this.e.phase = "buzz";
     this.e.buzz = j.id;
     return true;
+  }
+
+  question() { const e = this.e; e.reponses = []; e.manche++; e.parti = false; e.depart = e.arret = Date.now(); }
+  arreter() { if (this.e.phase === "lecture") this.e.arret = Date.now(); } // le chronomètre s'arrête avec la vidéo
+  repartir() { if (this.e.phase !== "lecture") this.e.depart += Date.now() - this.e.arret; this.e.phase = "lecture"; }
+
+  // Nombre de vues, par l'API officielle de YouTube : il faut la clé Google de l'animateur, qui ne ressort jamais du serveur
+  async actualiserVues(cleNeuve) {
+    const e = this.e, t = Date.now(), cle = e.cleYT;
+    if (!cle || this.lecture || !cleNeuve && e.souciVues && t - (this.essai || 0) < 60000) return;
+    const l = e.videos.filter(v => cleNeuve || !v.vuesLe || t - v.vuesLe > JOUR);
+    if (!l.length) return;
+    this.lecture = true; this.essai = t; let souci = "";
+    for (let i = 0; i < l.length && !souci; i += 50) {
+      const r = await vues(l.slice(i, i + 50).map(v => v.yt), cle);
+      if (cle !== e.cleYT) { this.lecture = false; return this.actualiserVues(true); } // clé changée ou retirée entre-temps
+      if (r.souci) souci = r.souci; else for (const v of l.slice(i, i + 50)) { v.vues = r.vues.get(v.yt) ?? null; v.vuesLe = t; }
+    }
+    if (souci) for (const v of l) if (t - (v.vuesLe || 0) > 30 * JOUR) v.vues = null; // un vieux chiffre n'est plus montré
+    this.lecture = false; e.souciVues = souci; this.biblio = true; this.diffuser(); this.garder();
+    if (!souci && e.videos.some(v => !v.vuesLe)) this.actualiserVues();
   }
 
   debloquer() { for (const c of [...this.e.equipes, ...this.e.joueurs]) c.bloque = 0; }
@@ -142,12 +192,24 @@ class Partie {
       case "lancer":
         if (!e.videos.some(v => v.id === m.id)) return false;
         if (!e.file.includes(m.id)) e.file.push(m.id);
-        e.courant = m.id; e.lancement++; e.phase = "lecture"; e.buzz = null; this.debloquer(); return true;
-      case "lecture": if (e.phase !== "pause" || !e.courant) return false; e.phase = "lecture"; return true;
-      case "pause": if (e.phase !== "lecture") return false; e.phase = "pause"; return true;
-      case "fin": if (e.phase === "buzz" || e.phase === "attente") return false; e.phase = "attente"; return true;
+        e.courant = m.id; e.lancement++; e.phase = "lecture"; e.buzz = null; this.debloquer(); this.question(); return true;
+      case "lecture": if (!["pause", "reponses"].includes(e.phase) || !e.courant) return false; this.repartir(); return true;
+      case "demarre": if (e.parti || e.phase !== "lecture" || m.manche !== e.manche) return false; e.parti = true; if (!e.reponses.length) e.depart = Date.now(); return false; // la vidéo joue vraiment : le chronomètre part de là
+      // Mode « fin » : arrêter pour écouter les réponses, ou passer à la question suivante
+      case "montrer": if (e.reglages.mode !== "fin" || !e.courant || ["buzz", "reponses"].includes(e.phase)) return false; this.arreter(); e.phase = "reponses"; return true;
+      case "question": if (e.reglages.mode !== "fin" || m.manche !== e.manche || !["lecture", "reponses"].includes(e.phase)) return false; this.question(); if (e.phase === "lecture") e.parti = true; e.phase = "lecture"; return true;
+      case "revenir": { const r = e.reponses.findLast(x => x.faux); if (!r || e.phase !== "reponses") return false; r.faux = false; return true; }
+      case "pause": if (e.phase !== "lecture") return false; this.arreter(); e.phase = "pause"; return true;
+      case "fin": if (["buzz", "attente", "reponses"].includes(e.phase)) return false; this.arreter(); e.phase = "attente"; return true;
       case "buzzer": return !!j && !j.cle && this.buzzer(j); // joueur sans téléphone
       case "juger": {
+        if (e.phase === "reponses") { // un double appui ne compte qu'une fois : on juge celui qui a la parole
+          const r = m.id && m.id === this.tour() && e.reponses.find(x => x.id === m.id);
+          if (!r) return false;
+          if (m.verdict === "faux") return r.faux = true;
+          if (m.verdict !== "bon") return false;
+          this.camp(j).score += e.reglages.points; this.question(); e.phase = "lecture"; return true;
+        }
         const b = e.joueurs.find(x => x.id === e.buzz);
         if (e.phase !== "buzz") return false;
         if (b && m.verdict === "bon") { this.camp(b).score += e.reglages.points; this.debloquer(); }
@@ -174,15 +236,20 @@ class Partie {
         if (q) { e.equipes = e.equipes.filter(x => x !== q); for (const x of e.joueurs) if (x.equipe === q.id) x.equipe = null; return true; }
         if (j) {
           e.joueurs = e.joueurs.filter(x => x !== j);
+          e.reponses = e.reponses.filter(r => r.id !== j.id);
           if (e.buzz === j.id) { e.buzz = null; e.phase = "pause"; }
           for (const p of this.prises) if (p.info.joueur === j.id) { p.info = { visiteur: true }; p.send(JSON.stringify({ t: "moi", id: null })); }
           return true;
         }
         return false;
       case "zero": for (const c of [...e.equipes, ...e.joueurs]) { c.score = 0; c.bloque = 0; } return true;
-      case "reglages": e.reglages = { points: entier(m.points, 1, 100), blocage: entier(m.blocage, 0, 60) }; return true;
+      case "reglages": {
+        const r = e.reglages, mode = m.mode === "fin" || m.mode === "pause" ? m.mode : r.mode;
+        if (mode !== r.mode) { this.question(); e.buzz = null; this.debloquer(); if (["buzz", "reponses"].includes(e.phase)) e.phase = "pause"; }
+        e.reglages = { mode, points: entier(m.points ?? r.points, 1, 100), blocage: entier(m.blocage ?? r.blocage, 0, 60) }; return true;
+      }
       case "soiree": // on garde la bibliothèque et les équipes, on repart avec de nouveaux joueurs
-        e.joueurs = []; for (const c of e.equipes) { c.score = 0; c.bloque = 0; }
+        this.question(); e.joueurs = []; for (const c of e.equipes) { c.score = 0; c.bloque = 0; }
         e.phase = "attente"; e.buzz = null; e.courant = null;
         for (const p of this.prises) if (p.info.joueur) { p.info = { visiteur: true }; p.send(JSON.stringify({ t: "moi", id: null })); }
         return true;
@@ -196,7 +263,14 @@ class Partie {
           e.videos.push(n);
           if (m.file && e.file.length < MAX_FILE) e.file.push(n.id);
         }
+        setTimeout(() => this.actualiserVues());
         return this.biblio = e.videos.length > avant;
+      }
+      case "cle": {
+        const cle = texte(m.cle, 200);
+        if (cle && !/^[\w-]{20,}$/.test(cle)) { e.souciVues = "cle"; return true; }
+        e.cleYT = cle; e.souciVues = ""; if (!cle) { for (const v of e.videos) { delete v.vues; delete v.vuesLe; } this.biblio = true; } else setTimeout(() => this.actualiserVues(true));
+        return true;
       }
       case "video": { const v = e.videos.find(x => x.id === m.id), f = fiche(m); if (!v || !f.titre) return false; Object.assign(v, f); return this.biblio = true; }
       case "video-":
@@ -224,7 +298,7 @@ class Partie {
   sortir(vid) {
     const e = this.e;
     e.file = e.file.filter(i => i !== vid);
-    if (e.courant === vid) { e.courant = null; e.phase = "attente"; e.buzz = null; }
+    if (e.courant === vid) { e.courant = null; e.phase = "attente"; e.buzz = null; this.question(); }
   }
 }
 
@@ -280,9 +354,12 @@ serveur.on("upgrade", (req, prise, tete) => {
     if (!p) { ws.send(JSON.stringify({ t: "inconnue" })); return ws.close(4004); }
     ws.info = {}; ws.vu = Date.now(); p.prises.add(ws);
     ws.on("message", (brut, binaire) => { ws.vu = Date.now(); if (binaire) return; const t = brut.toString(); if (t === "ping") return ws.send("pong"); p.message(ws, t); });
+    ws.on("pong", () => { if (ws.ping0) ws.trajets = [...(ws.trajets || []), performance.now() - ws.ping0].slice(-7); ws.ping0 = 0; });
+    mesurer(ws);
     ws.on("close", () => { p.prises.delete(ws); p.diffuser(); });
   });
 });
+setInterval(() => { for (const p of parties.values()) if (p.e.phase !== "attente" || p.e.reponses.length) for (const ws of p.prises) if (ws.info.joueur) mesurer(ws); }, 2000);
 setInterval(() => { for (const p of parties.values()) for (const ws of p.prises) if (Date.now() - ws.vu > 60000) ws.terminate(); }, 15000);
 
 serveur.listen(PORT, HOTE, () => console.log(`Blind test sur http://${HOTE}:${PORT}`));

@@ -34,6 +34,7 @@ function resultats() {
     return mots.every(m => fiche.includes(m) || /^\d{4}$/.test(m) && v.de != null && +m >= v.de && +m <= v.a);
   });
   if (tri === "ajout") return r.reverse();
+  if (tri === "vues") return r.reverse().sort((x, y) => (y.vues ?? -1) - (x.vues ?? -1)); // sans chiffre connu : à la fin, les plus récentes d'abord
   const parTitre = (x, y) => alpha.compare(x.titre, y.titre);
   return r.sort(tri === "titre" ? parTitre
     : tri === "theme" ? (x, y) => !x.theme - !y.theme || alpha.compare(x.theme, y.theme) || parTitre(x, y)
@@ -78,18 +79,19 @@ function afficherBiblio() {
   const n = r.length + (r.length > 1 ? " vidéos" : " vidéo");
   $("b-compte").textContent = !videos.length ? "La bibliothèque est vide. Colle un lien YouTube pour commencer."
     : actif ? (r.length ? n + " sur " + videos.length : "Aucune vidéo ne correspond.") : n;
-  afficherLots();
+  afficherLots(); reclasser();
   $("effacer").hidden = !actif;
+  $("sans-cle").hidden = etat.vues.cle || !videos.length;
   $("tout").hidden = !nouveaux; $("tout").textContent = actif ? "Mettre ces vidéos dans la playlist" : "Tout mettre dans la playlist";
   $("plus").hidden = r.length <= montrees;
   // On ne redessine pas une fiche en cours de modification
-  const cle = JSON.stringify([r.slice(0, montrees), ouverte, r.slice(0, montrees).map(v => dedans.has(v.id))]);
+  const cle = JSON.stringify([etat.vues.cle, r.slice(0, montrees), ouverte, r.slice(0, montrees).map(v => dedans.has(v.id))]);
   if (cle === catalogueVu || ouverte && $("catalogue").querySelector("form") && $("catalogue").dataset.ouverte === ouverte) return;
   catalogueVu = cle; $("catalogue").dataset.ouverte = ouverte || "";
   $("catalogue").replaceChildren(...r.slice(0, montrees).map(v => ligneBiblio(v, dedans.has(v.id))));
 }
 const vignette = v => creer("img", { onerror() { this.onerror = null; this.src = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="; }, src: "https://i.ytimg.com/vi/" + v.yt + "/mqdefault.jpg", alt: "", loading: "lazy", width: 112, height: 63 });
-const texteVideo = v => creer("div", { className: "texte" }, creer("b", { textContent: v.titre }), creer("small", { textContent: [v.theme, direPeriode(v), ...v.tags].filter(Boolean).join(", ") || "Pas encore classée" }));
+const texteVideo = v => creer("div", { className: "texte" }, creer("b", { textContent: v.titre }), creer("small", { textContent: [v.theme, direPeriode(v), ...v.tags].filter(Boolean).join(", ") || "Pas encore classée" }), ...(etat.vues.cle ? [creer("small", { textContent: v.vues == null ? "Vues inconnues" : v.vues.toLocaleString("fr-FR") + (v.vues > 1 ? " vues" : " vue") })] : []));
 
 function ligneBiblio(v, dedans) {
   const li = creer("li", {}, vignette(v), texteVideo(v));
@@ -188,6 +190,14 @@ function afficherLots() {
   }
   $("bloc-depart").hidden = !reste;
 }
+const dejaVues = new Set();
+function reclasser() { // une fiche restée toute vide est remplie dès que le classement sait la lire
+  for (const v of videos) {
+    if (dejaVues.has(v.id) || v.theme || v.tags.length || v.de != null) continue;
+    dejaVues.add(v.id);
+    const f = completer(v.titre, "", [], null); if (f.trouve) dire({ t: "video", id: v.id, ...f.fiche });
+  }
+}
 for (const nom in LOTS) $("lot-" + nom).onclick = async () => {
   const v = manquantes(nom).map(([yt, titre, tags]) => ({ yt, ...completer(titre, nom === "culture" ? CULTURE : "", tags || [], null).fiche }));
   charge = true; afficherLots();
@@ -219,10 +229,11 @@ $("fichier").onchange = async () => {
 };
 
 function brancherBiblio() {
+  $("vers-cle").onclick = () => { onglet("regles"); $("cle").focus(); };
   $("q").oninput = chercher; for (const s of ["q-theme", "q-epoque", "q-tri"]) $(s).onchange = chercher;
   $("effacer").onclick = () => { $("q").value = ""; $("q-theme").value = ""; $("q-epoque").value = ""; filtre.tags.clear(); filtresVus = ""; chercher(); };
   $("plus").onclick = () => { montrees += 60; afficherBiblio(); };
-  $("tout").onclick = () => { const l = $("q-tri").value === "ajout" ? resultats().reverse() : resultats(); dire({ t: "file+", ids: l.map(v => v.id).filter(i => !etat.file.includes(i)).slice(0, 300) }); };
+  $("tout").onclick = () => { const l = $("q-tri").value === "ajout" || $("q-tri").value === "vues" && !videos.some(v => v.vues != null) ? resultats().reverse() : resultats(); dire({ t: "file+", ids: l.map(v => v.id).filter(i => !etat.file.includes(i)).slice(0, 300) }); };
   $("melanger").onclick = () => dire({ t: "melanger" });
   $("vider").append(deuxFois("Vider", () => dire({ t: "vider" }), "lien"));
 }

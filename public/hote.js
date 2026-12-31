@@ -49,6 +49,8 @@ function recevoir(m) {
   const avant = etat; etat = m;
   if (!avant) onglet(m.file.length ? "playlist" : "biblio");
   if (avant && avant.phase !== m.phase) annoncer(avant, m);
+  if (avant && avant.tour && avant.phase === m.phase && avant.reponses.filter(r => r.faux).length < m.reponses.filter(r => r.faux).length) sonner([196, 147], "sawtooth");
+  if (avant && avant.manche === m.manche && m.reponses.length > avant.reponses.length) sonner([880], "sine");
   if (avant && avant.lancement !== m.lancement) souci = "";
   if (!tele) { creerLecteur(); piloter(avant); }
   afficher();
@@ -79,7 +81,7 @@ function piloter(avant) { // l'écran suit ce que le serveur décide
   } else if (avant.lancement !== etat.lancement) yt.loadVideoById(v.yt);
   else if (avant.phase !== etat.phase) {
     if (etat.phase === "lecture") { if (yt.getPlayerState() === 0) return dire({ t: "fin" }); yt.playVideo(); }
-    else yt.pauseVideo();
+    else if (yt.getPlayerState() !== 0) yt.pauseVideo();
   } else return;
   surveiller();
 }
@@ -94,7 +96,8 @@ function changement(s) {
   if (!etat) return;
   if (s === 1) {
     if (souci) { souci = ""; afficher(); }
-    if (etat.phase === "buzz") yt.pauseVideo(); else if (etat.phase === "pause") dire({ t: "lecture" });
+    if (etat.phase === "lecture") dire({ t: "demarre", manche: etat.manche });
+    if (etat.phase === "buzz" || etat.phase === "reponses") yt.pauseVideo(); else if (etat.phase === "pause") dire({ t: "lecture" });
     else if (etat.phase === "attente") (etat.courant || etat.file[0]) ? dire({ t: "lancer", id: etat.courant || etat.file[0] }) : yt.pauseVideo();
   }
   // Pause faite à la main sur le lecteur. On attend un peu : une ancienne pause (celle d'un buzz) peut être signalée en retard.
@@ -109,15 +112,17 @@ function erreurVideo(n) {
 }
 setInterval(() => { if (pret && etat && etat.courant && yt.getPlayerState() === 1) memoire.garder(POSITION, { v: etat.courant, n: etat.lancement, s: Math.floor(yt.getCurrentTime()) }); }, 3000);
 
+const enumerer = l => l.length > 4 ? l.slice(0, 3).join(", ") + " et " + (l.length - 3) + " autres" : l.length > 1 ? l.slice(0, -1).join(", ") + " et " + l[l.length - 1] : l[0] || "";
+
 /* ---- Verdict : deux secondes de fête, ou un « Raté » ---- */
 let annonce = null, finAnnonce;
 function annoncer(avant, m) {
   clearTimeout(finAnnonce); annonce = null;
   if (m.phase === "buzz") return sonner([660, 880], "square");
-  const j = avant.phase === "buzz" && m.joueurs.find(x => x.id === avant.buzz);
+  const j = m.joueurs.find(x => x.id === (avant.phase === "buzz" ? avant.buzz : avant.phase === "reponses" ? avant.tour : null));
   if (!j) return;
   const trouver = e => e.equipes.find(q => q.id === j.equipe) || e.joueurs.find(x => x.id === j.id), c = trouver(m), plus = c.score - (trouver(avant) || c).score;
-  if (plus > 0) { annonce = { texte: "Bonne réponse, " + j.nom + " !", couleur: c.couleur, id: c.id }; sonner([523, 659, 784, 1047], "triangle"); }
+  if (plus > 0) { annonce = { texte: "Bonne réponse, " + j.nom + " !", couleur: c.couleur, ids: [c.id] }; sonner([523, 659, 784, 1047], "triangle"); }
   else if (c.bloque) { annonce = { texte: "Raté, " + j.nom + " !", couleur: "#d8c3b4" }; sonner([196, 147], "sawtooth"); }
   if (annonce) finAnnonce = setTimeout(() => { annonce = null; afficher(); }, 2200);
 }
@@ -136,44 +141,68 @@ function sonner(notes, forme) {
 /* ---- Affichage ---- */
 const suivante = () => etat.file[etat.file.indexOf(etat.courant) + 1];
 const bouton = (texte, quand, classe = "b") => { const b = creer("button", { type: "button", className: classe, textContent: texte }); b.onclick = () => quand(b); return b; };
-const verdict = v => dire({ t: "juger", verdict: v });
+const verdict = v => dire({ t: "juger", verdict: v, id: etat.tour });
+const secondes = ms => (ms / 1000).toFixed(2).replace(".", ",") + " s";
 function pleinEcran() { document.fullscreenElement ? document.exitFullscreen() : $("scene").requestFullscreen().catch(() => {}); }
 document.addEventListener("fullscreenchange", () => etat && afficher());
 
+function dessinerReponses() { // les buzz, du plus rapide au plus lent
+  return etat.reponses.length ? etat.reponses.map((r, i) => {
+    const j = etat.joueurs.find(x => x.id === r.id), c = campDe(j);
+    const li = creer("li", { className: r.faux ? "faux" : r.id === etat.tour ? "tour" : "" }, creer("i", { textContent: i + 1 }),
+      creer("span", {}, creer("b", { textContent: j.nom }), ...(c !== j || r.faux ? [creer("small", { textContent: [c !== j ? c.nom : "", r.faux ? "faux" : ""].filter(Boolean).join(", ") })] : [])), creer("strong", { textContent: secondes(r.temps) }));
+    li.style.setProperty("--camp", c.couleur); return li;
+  }) : [creer("li", { className: "vide", textContent: "Aucun buzz sur cet extrait." })];
+}
+let actionsVues = "";
 function campDe(j) { return etat.equipes.find(q => q.id === j.equipe) || j; }
 function afficher() {
-  const buzz = etat.phase === "buzz" && etat.joueurs.find(j => j.id === etat.buzz), sv = suivante(), camp = buzz && campDe(buzz);
+  const buzz = etat.joueurs.find(j => j.id === (etat.phase === "buzz" ? etat.buzz : etat.tour)), sv = suivante(), camp = buzz && campDe(buzz);
   document.body.classList.toggle("buzz", !!buzz);
   document.body.classList.toggle("annonce", !!annonce);
+  const fin = etat.reglages.mode === "fin", voir = etat.phase === "reponses", nomDe = r => (etat.joueurs.find(j => j.id === r.id) || {}).nom;
+  document.body.classList.toggle("devoile", voir); $("bloc-reponses").hidden = !voir;
+  if (voir) liste("reponses", [etat.manche, etat.tour, etat.reponses, etat.joueurs.map(j => [j.id, j.nom, j.equipe]), etat.equipes.map(q => [q.id, q.nom, q.couleur])], dessinerReponses);
   document.body.style.setProperty("--camp", camp ? camp.couleur : annonce ? annonce.couleur : "");
 
   // Bandeau
   const p = $("dit"), a = $("actions");
-  const dit = buzz ? "b" + etat.buzz : ""; // une même annonce n'est pas redessinée, sinon elle rebondit à chaque message
+  const dit = buzz ? "b" + buzz.id : ""; // une même annonce n'est pas redessinée, sinon elle rebondit à chaque message
   if (buzz && p.dataset.dit === dit) ; else if (buzz) p.replaceChildren(buzz.nom + " répond !", ...(camp !== buzz ? [creer("small", { textContent: camp.nom })] : []));
   else if (annonce) p.textContent = annonce.texte;
   else p.textContent = tele && !etat.ecran ? "La page de la télé n'est pas ouverte" : souci
     || (!etat.file.length ? (tele ? "Mets des vidéos dans la playlist" : "Bienvenue !")
+      : voir ? (etat.reponses.length ? "Personne n'a trouvé" : "Personne n'a buzzé")
+      : fin && etat.reponses.length ? enumerer(etat.reponses.map(r => nomDe(r) + " " + secondes(r.temps)))
       : etat.phase === "lecture" ? "Buzzez dès que vous avez trouvé !"
       : etat.phase === "pause" ? "En pause" : "Prêts à jouer ?");
   p.dataset.dit = dit;
   $("vide").hidden = !!etat.file.length || !!yt;
   const b = [];
-  if (buzz) b.push(bouton("Juste", () => verdict("bon"), "b fort juge"), bouton("Faux", () => verdict("faux"), "b juge"), bouton("Annuler", () => verdict("annuler"), "b juge"));
+  if (buzz && !voir) b.push(bouton("Juste", () => verdict("bon"), "b fort juge"), bouton("Faux", () => verdict("faux"), "b juge"), bouton("Annuler", () => verdict("annuler"), "b juge"));
+  else if (voir) {
+    if (buzz) b.push(bouton("Juste", () => verdict("bon"), "b fort juge"), bouton("Faux", () => verdict("faux"), "b juge"));
+    else b.push(bouton("Continuer sans point", () => dire({ t: "question", manche: etat.manche }), "b fort juge"));
+    if (etat.reponses.some(r => r.faux)) b.push(bouton("Annuler « Faux »", () => dire({ t: "revenir" }), "b juge"));
+    b.push(bouton("Reprendre l'extrait", () => dire({ t: "lecture" }), "b juge"));
+  }
   else {
+    if (fin && etat.courant && (etat.phase === "lecture" || etat.reponses.length)) b.push(bouton("Arrêter et répondre", () => dire({ t: "montrer" }), "b fort"));
+    if (fin && etat.phase === "lecture") b.push(bouton("Nouvel extrait", () => dire({ t: "question", manche: etat.manche })));
     if (etat.phase === "lecture") b.push(bouton("Pause", () => dire({ t: "pause" })));
     if (etat.phase === "pause" && etat.courant) b.push(bouton("Reprendre", () => dire({ t: "lecture" }), "b fort"));
     if (sv) b.push(bouton(etat.courant ? "Vidéo suivante" : "Lancer la partie", () => dire({ t: "lancer", id: sv }), etat.phase === "attente" ? "b fort" : "b"));
   }
-  if (!tele && !buzz && etat.phase !== "lecture" && !document.fullscreenElement && $("vide").hidden) b.push(bouton("Mes vidéos", versBiblio, "b"));
+  if (!tele && !buzz && !voir && etat.phase !== "lecture" && !document.fullscreenElement && $("vide").hidden) b.push(bouton("Mes vidéos", versBiblio, "b"));
   if (!tele && document.fullscreenEnabled) b.push(bouton(document.fullscreenElement ? "Quitter le plein écran" : "Plein écran", pleinEcran, "b plein"));
-  a.replaceChildren(...b);
+  const cle = JSON.stringify([b.map(x => [x.textContent, x.className]), sv]); // un buzz qui arrive ne doit pas remplacer un bouton sous le doigt
+  if (cle !== actionsVues) { actionsVues = cle; a.replaceChildren(...b); }
 
   // Scores : les équipes, plus les joueurs qui jouent seuls
   const camps = [...etat.equipes, ...etat.joueurs.filter(j => !j.equipe)].sort((x, y) => y.score - x.score);
   $("scores").replaceChildren(...(camps.length ? camps.map(c => {
     const membres = etat.joueurs.filter(j => j.equipe === c.id).map(j => j.nom).join(", ");
-    const li = creer("li", { className: annonce && annonce.id === c.id ? "gagne" : c.bloque ? "bloque" : "" }, creer("div", {}, creer("b", { textContent: c.nom }), ...(membres ? [creer("small", { textContent: membres })] : [])), creer("strong", { textContent: c.score }));
+    const li = creer("li", { className: annonce && annonce.ids && annonce.ids.includes(c.id) ? "gagne" : c.bloque ? "bloque" : "" }, creer("div", {}, creer("b", { textContent: c.nom }), ...(membres ? [creer("small", { textContent: membres })] : [])), creer("strong", { textContent: c.score }));
     li.style.setProperty("--camp", c.couleur); return li;
   }) : [creer("li", { className: "vide", textContent: "Les scores s'afficheront ici dès qu'un joueur aura rejoint la partie." })]));
 
@@ -182,7 +211,11 @@ function afficher() {
   afficherBiblio();
   liste("equipes", etat.equipes.map(q => [q.id, q.nom, q.score, q.couleur]), dessinerEquipes);
   liste("joueurs", [etat.joueurs.map(j => ({ ...j, bloque: 0 })), etat.equipes.map(q => [q.id, q.nom, q.couleur])], dessinerJoueurs);
-  for (const [champ, v] of [["r-points", etat.reglages.points], ["r-blocage", etat.reglages.blocage]]) if (document.activeElement !== $(champ)) $(champ).value = v;
+  for (const [champ, v] of [["r-points", etat.reglages.points], ["r-blocage", etat.reglages.blocage], ["r-mode", etat.reglages.mode]]) if (document.activeElement !== $(champ)) $(champ).value = v;
+  $("l-blocage").hidden = fin;
+  const v = etat.vues;
+  $("cle-etat").textContent = v.souci ? SOUCIS[v.souci] || SOUCIS.reseau : v.cle ? "Clé enregistrée. Les vues sont relues une fois par jour." : "";
+  $("oter-cle").hidden = !v.cle;
 }
 const dessine = {};
 function liste(nom, donnees, dessiner) {
@@ -229,9 +262,13 @@ function dessinerJoueurs() {
 }
 
 /* ---- Formulaires ---- */
+const SOUCIS = { cle: "Google ne reconnaît pas cette clé. Vérifie que tu l'as copiée en entier.", api: "La clé est bonne, mais « YouTube Data API v3 » n'est pas activée dans ton projet Google.",
+  quota: "Le quota Google du jour est atteint. Les vues reviendront demain.", refus: "Google refuse cette clé. Vérifie ses restrictions.", reseau: "Les vues n'ont pas pu être lues. Recharge la page pour réessayer." };
+$("f-cle").onsubmit = e => { e.preventDefault(); dire({ t: "cle", cle: $("cle").value.trim() }); $("cle").value = ""; $("cle-etat").textContent = "Lecture des vues…"; };
+$("oter-cle").onclick = () => dire({ t: "cle", cle: "" });
 $("f-equipe").onsubmit = e => { e.preventDefault(); dire({ t: "equipe+", nom: $("e-nom").value }); $("e-nom").value = ""; };
 $("f-joueur").onsubmit = e => { e.preventDefault(); dire({ t: "joueur+", nom: $("j-nom").value }); $("j-nom").value = ""; };
-for (const r of ["r-points", "r-blocage"]) $(r).onchange = () => { $(r).blur(); dire({ t: "reglages", points: $("r-points").value, blocage: $("r-blocage").value }); };
+for (const r of ["r-points", "r-blocage", "r-mode"]) $(r).onchange = () => { $(r).blur(); dire({ t: "reglages", points: $("r-points").value, blocage: $("r-blocage").value, mode: $("r-mode").value }); };
 $("zero").replaceWith(deuxFois("Remettre les scores à zéro", () => dire({ t: "zero" }), "b"));
 $("soiree").replaceWith(deuxFois("Commencer une nouvelle soirée", () => dire({ t: "soiree" }), "b"));
 $("voir-tele").onclick = () => { $("qr-tele").hidden = !$("qr-tele").hidden; $("voir-tele").textContent = $("qr-tele").hidden ? "Afficher le QR code de la télécommande" : "Cacher le QR code"; };
