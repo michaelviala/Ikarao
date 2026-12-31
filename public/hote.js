@@ -8,6 +8,8 @@ const dire = m => { if (!lien.envoyer(m)) $("coupure").hidden = false; };
 /* ---- Onglets ---- */
 const ONGLETS = ["playlist", "biblio", "monde", "regles"];
 function onglet(nom) { for (const o of ONGLETS) { $(o).hidden = o !== nom; $("t-" + o).setAttribute("aria-selected", o === nom); } }
+const versBiblio = () => { onglet("biblio"); if (!etat.file.length) $("ajout").open = true; document.querySelector(".onglets").scrollIntoView({ behavior: "smooth" }); };
+$("vers-biblio").onclick = async () => { if (document.fullscreenElement) await document.exitFullscreen(); versBiblio(); };
 for (const o of ONGLETS) $("t-" + o).onclick = () => onglet(o);
 
 /* ---- Accueil ---- */
@@ -42,26 +44,29 @@ function recevoir(m) {
     $("a-info").textContent = "Cette partie n'existe plus.";
     return;
   }
-  if (m.t === "videos") { videos = m.videos; if (etat) afficher(); return; }
+  if (m.t === "videos") { videos = m.videos; if (etat) { if (!tele) creerLecteur(); afficher(); } return; }
   if (m.t !== "etat") return;
   const avant = etat; etat = m;
   if (!avant) onglet(m.file.length ? "playlist" : "biblio");
   if (avant && avant.phase !== m.phase) annoncer(avant, m);
   if (avant && avant.lancement !== m.lancement) souci = "";
-  if (!tele) piloter(avant);
+  if (!tele) { creerLecteur(); piloter(avant); }
   afficher();
 }
 
 /* ---- Lecteur YouTube ---- */
-let yt = null, pret = false, attenteLecture;
+let yt = null, pret = false, api = false, attenteLecture;
+function creerLecteur() { // seulement quand une vidéo est choisie : sans vidéo, YouTube répond « erreur 2 »
+  const v = videos.find(x => x.id === (etat.courant || etat.file[0]));
+  if (yt || !api || !v) return;
+  yt = new YT.Player("lecteur", {
+    width: "100%", height: "100%", videoId: v.yt,
+    playerVars: { playsinline: 1, rel: 0, fs: 0, origin: location.origin }, // fs:0, car le plein écran de YouTube cacherait les scores
+    events: { onReady: () => { pret = true; if (etat) piloter(null); }, onStateChange: e => changement(e.data), onError: e => erreurVideo(e.data) }
+  });
+}
 function chargerYouTube() {
-  window.onYouTubeIframeAPIReady = () => {
-    yt = new YT.Player("lecteur", {
-      width: "100%", height: "100%",
-      playerVars: { playsinline: 1, rel: 0, fs: 0, origin: location.origin }, // fs:0, car le plein écran de YouTube cacherait les scores
-      events: { onReady: () => { pret = true; if (etat) piloter(null); }, onStateChange: e => changement(e.data), onError: e => erreurVideo(e.data) }
-    });
-  };
+  window.onYouTubeIframeAPIReady = () => { api = true; if (etat) creerLecteur(); };
   document.head.append(creer("script", { src: "https://www.youtube.com/iframe_api", onerror: () => { souci = "YouTube ne répond pas sur cet appareil. Vérifie la connexion puis recharge la page."; if (etat) afficher(); } }));
 }
 function piloter(avant) { // l'écran suit ce que le serveur décide
@@ -90,13 +95,14 @@ function changement(s) {
   if (s === 1) {
     if (souci) { souci = ""; afficher(); }
     if (etat.phase === "buzz") yt.pauseVideo(); else if (etat.phase === "pause") dire({ t: "lecture" });
-    else if (etat.phase === "attente") etat.courant ? dire({ t: "lancer", id: etat.courant }) : yt.pauseVideo();
+    else if (etat.phase === "attente") (etat.courant || etat.file[0]) ? dire({ t: "lancer", id: etat.courant || etat.file[0] }) : yt.pauseVideo();
   }
   // Pause faite à la main sur le lecteur. On attend un peu : une ancienne pause (celle d'un buzz) peut être signalée en retard.
   if (s === 2 && etat.phase === "lecture") setTimeout(() => { if (etat.phase === "lecture" && yt.getPlayerState() === 2) dire({ t: "pause" }); }, 400);
   if (s === 0) dire({ t: "fin" });
 }
 function erreurVideo(n) {
+  if (!etat || !etat.courant) return; // rien n'est lancé : l'erreur sera dite au lancement
   souci = [101, 150].includes(n) ? "Cette vidéo ne peut être lue que sur YouTube. Passe à la suivante."
     : n === 100 ? "Cette vidéo a été supprimée ou est privée." : "YouTube refuse cette vidéo (erreur " + n + ").";
   dire({ t: "pause" }); afficher();
@@ -147,10 +153,11 @@ function afficher() {
   if (buzz && p.dataset.dit === dit) ; else if (buzz) p.replaceChildren(buzz.nom + " répond !", ...(camp !== buzz ? [creer("small", { textContent: camp.nom })] : []));
   else if (annonce) p.textContent = annonce.texte;
   else p.textContent = tele && !etat.ecran ? "La page de la télé n'est pas ouverte" : souci
-    || (!etat.file.length ? "Mets des vidéos dans la playlist, plus bas"
+    || (!etat.file.length ? (tele ? "Mets des vidéos dans la playlist" : "Bienvenue !")
       : etat.phase === "lecture" ? "Buzzez dès que vous avez trouvé !"
       : etat.phase === "pause" ? "En pause" : "Prêts à jouer ?");
   p.dataset.dit = dit;
+  $("vide").hidden = !!etat.file.length || !!yt;
   const b = [];
   if (buzz) b.push(bouton("Juste", () => verdict("bon"), "b fort juge"), bouton("Faux", () => verdict("faux"), "b juge"), bouton("Annuler", () => verdict("annuler"), "b juge"));
   else {
@@ -158,6 +165,7 @@ function afficher() {
     if (etat.phase === "pause" && etat.courant) b.push(bouton("Reprendre", () => dire({ t: "lecture" }), "b fort"));
     if (sv) b.push(bouton(etat.courant ? "Vidéo suivante" : "Lancer la partie", () => dire({ t: "lancer", id: sv }), etat.phase === "attente" ? "b fort" : "b"));
   }
+  if (!tele && !buzz && etat.phase !== "lecture" && !document.fullscreenElement && $("vide").hidden) b.push(bouton("Mes vidéos", versBiblio, "b"));
   if (!tele && document.fullscreenEnabled) b.push(bouton(document.fullscreenElement ? "Quitter le plein écran" : "Plein écran", pleinEcran, "b plein"));
   a.replaceChildren(...b);
 

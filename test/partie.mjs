@@ -10,7 +10,7 @@ const errs=[];
 const mk=async(o)=>{const c=await br.newContext(o);await c.route('https://www.youtube.com/**',r=>r.fulfill({contentType:'text/javascript',body:mock}));const p=await c.newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>errs.push(e.message));return p};
 const w=ms=>new Promise(r=>setTimeout(r,ms));
 const tv=await mk({viewport:{width:1280,height:720}});
-await tv.goto(B);await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/0.png'});await tv.click('#creer');await tv.waitForSelector('#code:not(:empty)');await w(300);const page=n=>tv.click('#t-'+n);
+await tv.goto(B);await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/0.png'});await tv.click('#creer');await tv.waitForSelector('#code:not(:empty)');await w(300);assert(await tv.isVisible('#vide'));assert.equal(await tv.evaluate(()=>yt),null);await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/9.png'});await tv.click('#vers-biblio');const page=n=>tv.click('#t-'+n);
 const code=await tv.textContent('#code');
 await tv.fill('#a-theme','Pop');await tv.fill('#a-periode','années 80');await tv.fill('#a-tags','facile, Tubes');await tv.fill('#liens','https://youtu.be/dQw4w9WgXcQ?si=x https://www.youtube.com/watch?v=9bZkp7q19f0&t=3');await tv.click('#f-video button');
 await tv.waitForSelector('#catalogue li:nth-child(2)');assert.equal(await tv.locator('#videos li').count(),2);await page('monde');console.log(await tv.textContent('#v-info'));
