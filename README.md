@@ -34,6 +34,8 @@ Dans le bloc `server` HTTPS du sous-domaine :
 
 ## Bon à savoir
 
-- Les parties sont gardées dans le volume `parties` et survivent à un redémarrage. Une partie inutilisée depuis 180 jours est effacée.
-- `server.js` : le serveur. `public/index.html`, `hote.js` : télé et télécommande. `public/jouer.html`, `jouer.js` : le buzzer.
+- Les parties sont gardées dans le volume `parties` et survivent à un redémarrage. Une partie sans vidéo, inutilisée depuis 180 jours, est effacée.
+- La bibliothèque (titres, thèmes, tags, années) appartient à la partie. L'onglet Réglages permet d'en télécharger une copie.
+- `test/partie.mjs` : une soirée jouée de bout en bout dans Chrome, avec un lecteur YouTube simulé.
+- `server.js` : le serveur. `public/index.html`, `hote.js`, `bibliotheque.js` : télé et télécommande. `public/jouer.html`, `jouer.js` : le buzzer.
 - `public/qrcode.js` : QR Code Generator, Kazuhiko Arase, licence MIT.

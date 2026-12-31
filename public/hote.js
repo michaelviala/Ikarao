@@ -5,6 +5,11 @@ let partie = tele ? { code: tele[1], jeton: tele[2] } : memoire.lire(CLE);
 let etat = null, lien = null, souci = "";
 const dire = m => { if (!lien.envoyer(m)) $("coupure").hidden = false; };
 
+/* ---- Onglets ---- */
+const ONGLETS = ["playlist", "biblio", "monde", "regles"];
+function onglet(nom) { for (const o of ONGLETS) { $(o).hidden = o !== nom; $("t-" + o).setAttribute("aria-selected", o === nom); } }
+for (const o of ONGLETS) $("t-" + o).onclick = () => onglet(o);
+
 /* ---- Accueil ---- */
 $("creer").onclick = async () => {
   $("creer").disabled = true;
@@ -22,7 +27,7 @@ function qr(boite, adresse) { const q = qrcode(0, "M"); q.addData(adresse); q.ma
 function demarrer() {
   $("accueil").hidden = true; $("partie").hidden = false;
   document.body.classList.toggle("tele", !!tele);
-  $("bloc-tele").hidden = $("quitter").hidden = !!tele;
+  $("bloc-tele").hidden = !!tele;
   $("code").textContent = partie.code;
   qr($("qr"), location.origin + "/jouer#" + partie.code);
   qr($("qr-tele"), location.origin + "/#tele." + partie.code + "." + partie.jeton);
@@ -37,9 +42,11 @@ function recevoir(m) {
     $("a-info").textContent = "Cette partie n'existe plus.";
     return;
   }
+  if (m.t === "videos") { videos = m.videos; if (etat) afficher(); return; }
   if (m.t !== "etat") return;
   const avant = etat; etat = m;
-  if (m.phase === "buzz" && avant && avant.phase !== "buzz") sonner();
+  if (!avant) onglet(m.file.length ? "playlist" : "biblio");
+  if (avant && avant.phase !== m.phase) annoncer(avant, m);
   if (avant && avant.lancement !== m.lancement) souci = "";
   if (!tele) piloter(avant);
   afficher();
@@ -59,7 +66,7 @@ function chargerYouTube() {
 }
 function piloter(avant) { // l'écran suit ce que le serveur décide
   if (!pret) return;
-  const v = etat.videos.find(x => x.id === etat.courant);
+  const v = videos.find(x => x.id === etat.courant);
   if (!v) { if (avant && avant.courant) yt.stopVideo(); return; }
   if (!avant) { // page rechargée ou lecteur tout juste prêt : on se replace au même endroit
     const p = memoire.lire(POSITION), debut = p && p.v === v.id && p.n === etat.lancement ? p.s : 0;
@@ -96,19 +103,32 @@ function erreurVideo(n) {
 }
 setInterval(() => { if (pret && etat && etat.courant && yt.getPlayerState() === 1) memoire.garder(POSITION, { v: etat.courant, n: etat.lancement, s: Math.floor(yt.getCurrentTime()) }); }, 3000);
 
-/* ---- Son du buzzer ---- */
+/* ---- Verdict : deux secondes de fête, ou un « Raté » ---- */
+let annonce = null, finAnnonce;
+function annoncer(avant, m) {
+  clearTimeout(finAnnonce); annonce = null;
+  if (m.phase === "buzz") return sonner([660, 880], "square");
+  const j = avant.phase === "buzz" && m.joueurs.find(x => x.id === avant.buzz);
+  if (!j) return;
+  const trouver = e => e.equipes.find(q => q.id === j.equipe) || e.joueurs.find(x => x.id === j.id), c = trouver(m), plus = c.score - (trouver(avant) || c).score;
+  if (plus > 0) { annonce = { texte: "Bonne réponse, " + j.nom + " !", couleur: c.couleur, id: c.id }; sonner([523, 659, 784, 1047], "triangle"); }
+  else if (c.bloque) { annonce = { texte: "Raté, " + j.nom + " !", couleur: "#d8c3b4" }; sonner([196, 147], "sawtooth"); }
+  if (annonce) finAnnonce = setTimeout(() => { annonce = null; afficher(); }, 2200);
+}
+
+/* ---- Sons ---- */
 let audio;
 document.addEventListener("pointerdown", () => { if (tele) return; try { audio = audio || new AudioContext(); audio.resume(); } catch {} });
-function sonner() {
+function sonner(notes, forme) {
   if (tele || !audio || audio.state !== "running") return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.type = "square"; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + .12);
-  g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .5);
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime, fin = t + notes.length * .11 + .35;
+  o.type = forme; notes.forEach((n, i) => o.frequency.setValueAtTime(n, t + i * .11));
+  g.gain.setValueAtTime(.18, t); g.gain.setValueAtTime(.18, fin - .35); g.gain.exponentialRampToValueAtTime(.001, fin);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(fin);
 }
 
 /* ---- Affichage ---- */
-const suivante = () => etat.videos[etat.videos.findIndex(v => v.id === etat.courant) + 1];
+const suivante = () => etat.file[etat.file.indexOf(etat.courant) + 1];
 const bouton = (texte, quand, classe = "b") => { const b = creer("button", { type: "button", className: classe, textContent: texte }); b.onclick = () => quand(b); return b; };
 const verdict = v => dire({ t: "juger", verdict: v });
 function pleinEcran() { document.fullscreenElement ? document.exitFullscreen() : $("scene").requestFullscreen().catch(() => {}); }
@@ -118,21 +138,25 @@ function campDe(j) { return etat.equipes.find(q => q.id === j.equipe) || j; }
 function afficher() {
   const buzz = etat.phase === "buzz" && etat.joueurs.find(j => j.id === etat.buzz), sv = suivante(), camp = buzz && campDe(buzz);
   document.body.classList.toggle("buzz", !!buzz);
-  document.body.style.setProperty("--camp", camp ? camp.couleur : "");
+  document.body.classList.toggle("annonce", !!annonce);
+  document.body.style.setProperty("--camp", camp ? camp.couleur : annonce ? annonce.couleur : "");
 
   // Bandeau
   const p = $("dit"), a = $("actions");
-  if (buzz) p.replaceChildren(buzz.nom + " répond !", ...(camp !== buzz ? [creer("small", { textContent: camp.nom })] : []));
+  const dit = buzz ? "b" + etat.buzz : ""; // une même annonce n'est pas redessinée, sinon elle rebondit à chaque message
+  if (buzz && p.dataset.dit === dit) ; else if (buzz) p.replaceChildren(buzz.nom + " répond !", ...(camp !== buzz ? [creer("small", { textContent: camp.nom })] : []));
+  else if (annonce) p.textContent = annonce.texte;
   else p.textContent = tele && !etat.ecran ? "La page de la télé n'est pas ouverte" : souci
-    || (!etat.videos.length ? "Ajoute une vidéo dans la playlist, plus bas"
+    || (!etat.file.length ? "Mets des vidéos dans la playlist, plus bas"
       : etat.phase === "lecture" ? "Buzzez dès que vous avez trouvé !"
       : etat.phase === "pause" ? "En pause" : "Prêts à jouer ?");
+  p.dataset.dit = dit;
   const b = [];
-  if (buzz) b.push(bouton("Bonne réponse", () => verdict("bon"), "b fort juge"), bouton("Mauvaise réponse", () => verdict("faux"), "b juge"), bouton("Annuler", () => verdict("annuler"), "b juge"));
+  if (buzz) b.push(bouton("Juste", () => verdict("bon"), "b fort juge"), bouton("Faux", () => verdict("faux"), "b juge"), bouton("Annuler", () => verdict("annuler"), "b juge"));
   else {
     if (etat.phase === "lecture") b.push(bouton("Pause", () => dire({ t: "pause" })));
     if (etat.phase === "pause" && etat.courant) b.push(bouton("Reprendre", () => dire({ t: "lecture" }), "b fort"));
-    if (sv) b.push(bouton(etat.courant ? "Vidéo suivante" : "Lancer la partie", () => dire({ t: "lancer", id: sv.id }), etat.phase === "attente" ? "b fort" : "b"));
+    if (sv) b.push(bouton(etat.courant ? "Vidéo suivante" : "Lancer la partie", () => dire({ t: "lancer", id: sv }), etat.phase === "attente" ? "b fort" : "b"));
   }
   if (!tele && document.fullscreenEnabled) b.push(bouton(document.fullscreenElement ? "Quitter le plein écran" : "Plein écran", pleinEcran, "b plein"));
   a.replaceChildren(...b);
@@ -141,12 +165,13 @@ function afficher() {
   const camps = [...etat.equipes, ...etat.joueurs.filter(j => !j.equipe)].sort((x, y) => y.score - x.score);
   $("scores").replaceChildren(...(camps.length ? camps.map(c => {
     const membres = etat.joueurs.filter(j => j.equipe === c.id).map(j => j.nom).join(", ");
-    const li = creer("li", { className: c.bloque ? "bloque" : "" }, creer("div", {}, creer("b", { textContent: c.nom }), ...(membres ? [creer("small", { textContent: membres })] : [])), creer("strong", { textContent: c.score }));
+    const li = creer("li", { className: annonce && annonce.id === c.id ? "gagne" : c.bloque ? "bloque" : "" }, creer("div", {}, creer("b", { textContent: c.nom }), ...(membres ? [creer("small", { textContent: membres })] : [])), creer("strong", { textContent: c.score }));
     li.style.setProperty("--camp", c.couleur); return li;
   }) : [creer("li", { className: "vide", textContent: "Les scores s'afficheront ici dès qu'un joueur aura rejoint la partie." })]));
 
   // Listes de réglage : on ne les redessine pas pendant qu'on y écrit
-  liste("videos", [etat.videos, etat.courant], dessinerVideos);
+  liste("videos", [etat.file, etat.courant, videos], dessinerPlaylist);
+  afficherBiblio();
   liste("equipes", etat.equipes.map(q => [q.id, q.nom, q.score, q.couleur]), dessinerEquipes);
   liste("joueurs", [etat.joueurs.map(j => ({ ...j, bloque: 0 })), etat.equipes.map(q => [q.id, q.nom, q.couleur])], dessinerJoueurs);
   for (const [champ, v] of [["r-points", etat.reglages.points], ["r-blocage", etat.reglages.blocage]]) if (document.activeElement !== $(champ)) $(champ).value = v;
@@ -157,7 +182,7 @@ function liste(nom, donnees, dessiner) {
   if (dessine[nom] === cle || $(nom).contains(actif) && /INPUT|SELECT/.test(actif.tagName)) return;
   dessine[nom] = cle; $(nom).replaceChildren(...dessiner());
 }
-for (const l of ["videos", "equipes", "joueurs"]) $(l).addEventListener("focusout", () => setTimeout(() => etat && afficher()));
+for (const l of ["equipes", "joueurs"]) $(l).addEventListener("focusout", () => setTimeout(() => etat && afficher()));
 
 function champ(valeur, etiquette, max, quand) {
   const i = creer("input", { value: valeur, maxLength: max, autocomplete: "off" }); i.setAttribute("aria-label", etiquette);
@@ -177,13 +202,6 @@ const pastille = (couleur, absent) => { const i = creer("i", { className: absent
 
 function teinte(q) { const b = bouton("", () => dire({ t: "couleur", id: q.id }), "teinte"); b.title = "Changer de couleur"; b.setAttribute("aria-label", "Changer la couleur de " + q.nom); b.append(pastille(q.couleur)); return b; }
 
-function dessinerVideos() {
-  return etat.videos.map((v, n) => {
-    const monter = bouton("↑", () => dire({ t: "monter", id: v.id })); monter.disabled = !n; monter.setAttribute("aria-label", "Monter " + v.titre);
-    return creer("li", { className: v.id === etat.courant ? "cours" : "" }, champ(v.titre, "Titre de la vidéo", 120, t => dire({ t: "titre", id: v.id, titre: t })),
-      bouton("Lancer", () => dire({ t: "lancer", id: v.id })), monter, deuxFois("Retirer", () => dire({ t: "video-", id: v.id }), "lien"));
-  });
-}
 function dessinerEquipes() {
   return etat.equipes.map(q => creer("li", {}, teinte(q), champ(q.nom, "Nom de l'équipe", 20, n => dire({ t: "nommer", id: q.id, nom: n })), ...points(q), deuxFois("Retirer", () => dire({ t: "retirer", id: q.id }), "lien")));
 }
@@ -203,37 +221,13 @@ function dessinerJoueurs() {
 }
 
 /* ---- Formulaires ---- */
-function identifiants(texte) { // tous les liens YouTube trouvés dans le texte collé
-  const trouves = [];
-  for (const [mot] of texte.matchAll(/(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtu\.be)\/[^\s,;]+/gi)) {
-    let u; try { u = new URL(/^http/i.test(mot) ? mot : "https://" + mot); } catch { continue; }
-    if (!/^(?:[\w-]+\.)?(?:youtube\.com|youtu\.be)$/.test(u.hostname)) continue;
-    const c = u.pathname.split("/");
-    const v = u.hostname.endsWith("youtu.be") ? c[1] : u.searchParams.get("v") || (["shorts", "live", "embed"].includes(c[1]) ? c[2] : "");
-    if (/^[\w-]{11}$/.test(v || "")) trouves.push(v);
-  }
-  return [...new Set(trouves)];
-}
-$("f-video").onsubmit = async e => {
-  e.preventDefault();
-  const texte = $("liens").value, ids = identifiants(texte), info = $("v-info");
-  if (!ids.length) { info.textContent = /list=/.test(texte) ? "Les playlists YouTube ne sont pas acceptées : colle les liens des vidéos une par une." : "Ce n'est pas un lien de vidéo YouTube."; return; }
-  $("liens").value = ""; info.textContent = "Ajout en cours…";
-  let ajoutees = 0; const refus = [];
-  for (const yt of ids) {
-    let r = {}; try { r = await (await fetch("/api/titre?v=" + yt)).json(); } catch {}
-    if (r.statut === 404 || r.statut === 400) { refus.push(yt + " est introuvable sur YouTube"); continue; }
-    if (r.statut === 401) refus.push(yt + " risque de ne se lire que sur YouTube");
-    dire({ t: "video+", yt, titre: r.titre }); ajoutees++;
-  }
-  info.textContent = [ajoutees ? ajoutees + (ajoutees > 1 ? " vidéos ajoutées" : " vidéo ajoutée") : "", ...refus].filter(Boolean).join(". ") + ".";
-};
 $("f-equipe").onsubmit = e => { e.preventDefault(); dire({ t: "equipe+", nom: $("e-nom").value }); $("e-nom").value = ""; };
 $("f-joueur").onsubmit = e => { e.preventDefault(); dire({ t: "joueur+", nom: $("j-nom").value }); $("j-nom").value = ""; };
 for (const r of ["r-points", "r-blocage"]) $(r).onchange = () => { $(r).blur(); dire({ t: "reglages", points: $("r-points").value, blocage: $("r-blocage").value }); };
 $("zero").replaceWith(deuxFois("Remettre les scores à zéro", () => dire({ t: "zero" }), "b"));
+$("soiree").replaceWith(deuxFois("Commencer une nouvelle soirée", () => dire({ t: "soiree" }), "b"));
 $("voir-tele").onclick = () => { $("qr-tele").hidden = !$("qr-tele").hidden; $("voir-tele").textContent = $("qr-tele").hidden ? "Afficher le QR code de la télécommande" : "Cacher le QR code"; };
-$("quitter").replaceWith(Object.assign(deuxFois("Créer une autre partie", () => { memoire.oublier(CLE); location.reload(); }, "lien"), { id: "quitter" }));
 
+brancherBiblio();
 if (partie) demarrer(); else $("accueil").hidden = false;
 addEventListener("hashchange", () => location.reload());

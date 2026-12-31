@@ -8,12 +8,20 @@ const DONNEES = process.env.DONNEES || path.join(__dirname, "donnees");
 const MAX_PARTIES = 500;
 
 const LETTRES = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // sans I ni O, faciles à confondre
-const COULEURS = ["#ffe14a", "#ff7a6b", "#5fe08a", "#5fe3ea", "#ff9be0", "#ffab40", "#c8b0ff", "#ffffff"];
-const MAX_JOUEURS = 60, MAX_EQUIPES = 12, MAX_VIDEOS = 300;
-const OUBLI = 180 * 24 * 3600 * 1000; // une partie inutilisée depuis 180 jours est effacée
+const COULEURS = ["#ffc52e", "#2fd6c3", "#ff9ccf", "#a8e04a", "#6cc8ff", "#ff8f45", "#c3a6ff", "#ffffff"];
+const MAX_JOUEURS = 60, MAX_EQUIPES = 12, MAX_VIDEOS = 2000, MAX_FILE = 300;
+const OUBLI = 180 * 24 * 3600 * 1000; // une partie sans vidéo, inutilisée depuis 180 jours, est effacée
 
 const id = () => crypto.randomUUID().slice(0, 8);
 const texte = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+// Fiche d'une vidéo : thème, tags et période (une année seule, ou de telle à telle année)
+function fiche(m) {
+  const an = v => Number.isInteger(v) && v >= 1900 && v <= 2100 ? v : null;
+  let de = an(m.de), a = an(m.a) ?? de;
+  if (de === null || a < de) de = a = null;
+  const tags = Array.isArray(m.tags) ? [...new Set(m.tags.slice(0, 20).map(t => texte(t, 24).toLowerCase()).filter(Boolean))].slice(0, 10) : [];
+  return { titre: texte(m.titre, 120), theme: texte(m.theme, 30), tags, de, a };
+}
 const entier = (v, min, max) => Math.min(max, Math.max(min, Math.round(Number(v)) || 0));
 
 // Titre de la vidéo, et refus de YouTube si elle ne peut pas être lue hors de son site.
@@ -31,7 +39,7 @@ class Partie {
   static creer(code) {
     const p = new Partie({
       code, jeton: crypto.randomUUID(), phase: "attente", courant: null, lancement: 0, buzz: null,
-      reglages: { points: 1, blocage: 10 }, equipes: [], joueurs: [], videos: []
+      reglages: { points: 1, blocage: 10 }, equipes: [], joueurs: [], videos: [], file: []
     });
     p.garder();
     return p;
@@ -48,7 +56,7 @@ class Partie {
   // ---- Ce que chacun voit. Les secrets (jeton, clé des joueurs) ne sortent jamais d'ici. ----
   camp(j) { return this.e.equipes.find(q => q.id === j.equipe) || j; } // ce qui marque : l'équipe, sinon le joueur seul
 
-  diffuser() {
+  diffuser(pour) { // la bibliothèque, plus lourde, ne part que si elle a changé : un buzz reste léger
     const e = this.e, maintenant = Date.now(), prises = [...this.prises];
     const infos = prises.map(p => p.info);
     const presents = new Set(infos.map(i => i.joueur));
@@ -59,7 +67,10 @@ class Partie {
       joueurs: e.joueurs.map(j => ({ id: j.id, nom: j.nom, couleur: j.couleur, score: j.score, equipe: j.equipe, manuel: !j.cle, present: presents.has(j.id), bloque: bloque(this.camp(j)) }))
     };
     const pourJoueurs = JSON.stringify(commun);
-    const pourAdmin = JSON.stringify({ ...commun, videos: e.videos, courant: e.courant, lancement: e.lancement, ecran: infos.some(i => i.ecran) });
+    const pourAdmin = JSON.stringify({ ...commun, file: e.file, courant: e.courant, lancement: e.lancement, ecran: infos.some(i => i.ecran) });
+    const biblio = this.biblio || pour ? JSON.stringify({ t: "videos", videos: e.videos }) : null;
+    if (biblio) prises.forEach((p, i) => { if (infos[i].admin && (this.biblio || p === pour)) p.send(biblio); });
+    this.biblio = false;
     prises.forEach((p, i) => { try { if (infos[i].admin) p.send(pourAdmin); else if (infos[i].joueur || infos[i].visiteur) p.send(pourJoueurs); } catch {} });
   }
 
@@ -72,7 +83,7 @@ class Partie {
       : m.t === "rejoindre" ? this.rejoindre(ws, m)
       : qui.joueur ? this.joueur(qui.joueur, m) : false;
     if (!change) return;
-    this.diffuser(); // d'abord prévenir tout le monde, ensuite enregistrer
+    this.diffuser(m.t === "admin" ? ws : null); // d'abord prévenir tout le monde, ensuite enregistrer
     this.garder();
   }
 
@@ -130,6 +141,7 @@ class Partie {
       // Lecture
       case "lancer":
         if (!e.videos.some(v => v.id === m.id)) return false;
+        if (!e.file.includes(m.id)) e.file.push(m.id);
         e.courant = m.id; e.lancement++; e.phase = "lecture"; e.buzz = null; this.debloquer(); return true;
       case "lecture": if (e.phase !== "pause" || !e.courant) return false; e.phase = "lecture"; return true;
       case "pause": if (e.phase !== "lecture") return false; e.phase = "pause"; return true;
@@ -169,17 +181,50 @@ class Partie {
         return false;
       case "zero": for (const c of [...e.equipes, ...e.joueurs]) { c.score = 0; c.bloque = 0; } return true;
       case "reglages": e.reglages = { points: entier(m.points, 1, 100), blocage: entier(m.blocage, 0, 60) }; return true;
-      // Playlist
-      case "video+":
-        if (!/^[\w-]{11}$/.test(m.yt || "") || e.videos.length >= MAX_VIDEOS) return false;
-        e.videos.push({ id: id(), yt: m.yt, titre: texte(m.titre, 120) || "Vidéo " + (e.videos.length + 1) }); return true;
+      case "soiree": // on garde la bibliothèque et les équipes, on repart avec de nouveaux joueurs
+        e.joueurs = []; for (const c of e.equipes) { c.score = 0; c.bloque = 0; }
+        e.phase = "attente"; e.buzz = null; e.courant = null;
+        for (const p of this.prises) if (p.info.joueur) { p.info = { visiteur: true }; p.send(JSON.stringify({ t: "moi", id: null })); }
+        return true;
+      // Bibliothèque
+      case "videos+": {
+        const connues = new Set(e.videos.map(v => v.yt)), avant = e.videos.length;
+        for (const v of Array.isArray(m.videos) ? m.videos.slice(0, 200) : []) {
+          if (!v || !/^[\w-]{11}$/.test(v.yt || "") || connues.has(v.yt) || e.videos.length >= MAX_VIDEOS) continue;
+          connues.add(v.yt);
+          const f = fiche(v), n = { id: id(), yt: v.yt, ...f, titre: f.titre || "Vidéo " + (e.videos.length + 1) };
+          e.videos.push(n);
+          if (m.file && e.file.length < MAX_FILE) e.file.push(n.id);
+        }
+        return this.biblio = e.videos.length > avant;
+      }
+      case "video": { const v = e.videos.find(x => x.id === m.id), f = fiche(m); if (!v || !f.titre) return false; Object.assign(v, f); return this.biblio = true; }
       case "video-":
-        e.videos = e.videos.filter(v => v.id !== m.id);
-        if (e.courant === m.id) { e.courant = null; e.phase = "attente"; e.buzz = null; } return true;
-      case "titre": { const v = e.videos.find(x => x.id === m.id), n = texte(m.titre, 120); if (!v || !n) return false; v.titre = n; return true; }
-      case "monter": { const i = e.videos.findIndex(v => v.id === m.id); if (i < 1) return false; e.videos.splice(i - 1, 0, ...e.videos.splice(i, 1)); return true; }
+        if (!e.videos.some(v => v.id === m.id)) return false;
+        e.videos = e.videos.filter(v => v.id !== m.id); this.biblio = true;
+        return this.sortir(m.id), true;
+      // Playlist de la soirée : une suite de vidéos de la bibliothèque
+      case "file+": {
+        const la = new Set(e.file), connues = new Set(e.videos.map(v => v.id));
+        for (const i of Array.isArray(m.ids) ? m.ids : []) if (connues.has(i) && !la.has(i) && e.file.length < MAX_FILE) { la.add(i); e.file.push(i); }
+        return true;
+      }
+      case "file-": this.sortir(m.id); return true;
+      case "vider": e.file = e.file.filter(i => i === e.courant && e.phase !== "attente"); return true;
+      case "monter": { const i = e.file.indexOf(m.id); if (i < 1) return false; e.file.splice(i - 1, 0, ...e.file.splice(i, 1)); return true; }
+      case "melanger": { // seulement ce qui n'est pas encore passé
+        const n = e.file.indexOf(e.courant) + 1, reste = e.file.splice(n);
+        for (let i = reste.length - 1; i > 0; i--) { const k = crypto.randomInt(i + 1); [reste[i], reste[k]] = [reste[k], reste[i]]; }
+        e.file.push(...reste); return true;
+      }
     }
     return false;
+  }
+
+  sortir(vid) {
+    const e = this.e;
+    e.file = e.file.filter(i => i !== vid);
+    if (e.courant === vid) { e.courant = null; e.phase = "attente"; e.buzz = null; }
   }
 }
 
@@ -190,6 +235,7 @@ function oublier() { // efface les parties inutilisées
   for (const f of fs.readdirSync(DONNEES)) {
     const code = f.match(/^([A-Z]{4})\.json$/)?.[1], chemin = path.join(DONNEES, f);
     if (!code || parties.get(code)?.prises.size || Date.now() - fs.statSync(chemin).mtimeMs < OUBLI) continue;
+    try { if (JSON.parse(fs.readFileSync(chemin, "utf8")).videos.length) continue; } catch { continue; } // une bibliothèque remplie n'est jamais effacée
     fs.unlinkSync(chemin); parties.delete(code);
   }
 }
@@ -199,7 +245,7 @@ for (const f of fs.readdirSync(DONNEES)) if (/^[A-Z]{4}\.json$/.test(f)) {
 }
 
 /* ---- Pages et API ---- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2" };
 const pages = new Map(fs.readdirSync(path.join(__dirname, "public")).map(f => ["/" + f, { type: TYPES[path.extname(f)], corps: fs.readFileSync(path.join(__dirname, "public", f)) }]));
 pages.set("/", pages.get("/index.html")); pages.set("/jouer", pages.get("/jouer.html"));
 
@@ -224,7 +270,7 @@ const serveur = http.createServer(async (req, res) => {
 });
 
 /* ---- Liaisons avec la télé et les téléphones ---- */
-const wss = new WebSocketServer({ noServer: true, maxPayload: 4000 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 serveur.on("upgrade", (req, prise, tete) => {
   const code = req.url.match(/^\/ws\/([A-Z]{4})$/)?.[1];
   if (!code) return prise.destroy();

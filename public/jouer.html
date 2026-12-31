@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1420a0">
+<meta name="theme-color" content="#c4122f">
 <title>Buzzer du blind test</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <p class="coupure" id="coupure" role="status" hidden>Connexion perdue, on réessaie…</p>
-<main class="inscription" id="inscription" hidden>
-  <h1>Blind test</h1>
+<main class="inscription rayons" id="inscription" hidden>
+  <h1>Blind<br>test</h1>
   <form id="f-nom">
     <input id="nom" type="text" maxlength="20" autocomplete="nickname" enterkeyhint="go" required aria-label="Ton nom" placeholder="Ton nom">
     <fieldset id="equipes" hidden><legend>Ton équipe</legend></fieldset>
@@ -18,8 +18,8 @@
     <p class="info" id="info" role="alert"></p>
   </form>
 </main>
-<main class="inscription" id="message" hidden><h1 id="m-titre"></h1><p class="note" id="m-texte"></p></main>
-<main class="jeu" id="jeu" hidden>
+<main class="inscription rayons" id="message" hidden><h1 id="m-titre"></h1><p class="note" id="m-texte"></p></main>
+<main class="jeu rayons" id="jeu" hidden>
   <header><span id="qui"></span><strong id="score" aria-label="Score"></strong></header>
   <p class="dit" id="dit" role="status"></p>
   <button class="dome" id="dome" aria-label="Buzzer" disabled><span id="mot">BUZZ</span></button>

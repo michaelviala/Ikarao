@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1420a0">
+<meta name="theme-color" content="#c4122f">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Blind test</title>
 <link rel="stylesheet" href="style.css">
@@ -11,8 +11,8 @@
 <body>
 <p class="coupure" id="coupure" role="status" hidden>Connexion perdue, on réessaie…</p>
 
-<main class="accueil" id="accueil" hidden>
-  <h1>Blind test</h1>
+<main class="accueil rayons" id="accueil" hidden>
+  <h1>Blind<br>test</h1>
   <p class="note">Ouvre cette page sur l'écran que tout le monde regarde. Les joueurs scannent le QR code et leur téléphone devient un buzzer.</p>
   <button class="b fort" id="creer">Créer une partie</button>
   <p class="info" id="a-info" role="alert"></p>
@@ -33,38 +33,84 @@
     </aside>
   </div>
 
-  <div class="admin">
-    <section>
-      <h2>Playlist</h2>
-      <form id="f-video" class="ligne"><input id="liens" autocomplete="off" aria-label="Lien YouTube" placeholder="Colle un ou plusieurs liens YouTube"><button class="b fort">Ajouter</button></form>
-      <p class="info" id="v-info" role="status"></p>
-      <ul class="liste" id="videos"></ul>
-    </section>
-    <section>
+  <nav class="onglets" role="tablist" aria-label="Réglages de la partie">
+    <button role="tab" id="t-playlist" aria-controls="playlist">Playlist</button>
+    <button role="tab" id="t-biblio" aria-controls="biblio">Bibliothèque</button>
+    <button role="tab" id="t-monde" aria-controls="monde">Joueurs</button>
+    <button role="tab" id="t-regles" aria-controls="regles">Réglages</button>
+  </nav>
+
+  <section class="page" id="playlist" role="tabpanel" aria-labelledby="t-playlist" hidden>
+    <div class="ligne"><p class="note grandit" id="p-compte"></p><button class="b" id="melanger">Mélanger la suite</button><span id="vider"></span></div>
+    <ul class="liste" id="videos"></ul>
+  </section>
+
+  <section class="page" id="biblio" role="tabpanel" aria-labelledby="t-biblio" hidden>
+    <details class="ajout" id="ajout">
+      <summary>Ajouter des vidéos</summary>
+      <form id="f-video" class="fiche">
+        <label class="large">Liens YouTube, un ou plusieurs<textarea id="liens" rows="2" autocomplete="off" required></textarea></label>
+        <label>Thème<input id="a-theme" list="themes" maxlength="30" autocomplete="off" placeholder="Disney"></label>
+        <label>Année ou période<input id="a-periode" maxlength="20" autocomplete="off" placeholder="1985, années 80"></label>
+        <label class="large">Tags, séparés par des virgules<input id="a-tags" maxlength="200" autocomplete="off" placeholder="générique, facile, enfants"></label>
+        <label class="case large"><input type="checkbox" id="a-file" checked>Mettre aussi dans la playlist de la soirée</label>
+        <button class="b fort">Ajouter</button>
+      </form>
+    </details>
+    <p class="info" id="v-info" role="status"></p>
+    <datalist id="themes"></datalist>
+    <div class="filtres" id="filtres">
+      <label class="large">Rechercher<input id="q" type="search" autocomplete="off" placeholder="Titre, thème, tag ou année"></label>
+      <label>Thème<select id="q-theme"></select></label>
+      <label>Époque<select id="q-epoque"></select></label>
+      <label>Trier par<select id="q-tri"><option value="ajout">Ajout récent</option><option value="titre">Titre</option><option value="theme">Thème</option><option value="annee">Année</option></select></label>
+    </div>
+    <div class="tags" id="q-tags" role="group" aria-label="Filtrer par tag"></div>
+    <div class="ligne"><p class="note grandit" id="b-compte" role="status"></p><button class="lien" id="effacer" hidden>Effacer les filtres</button><button class="b" id="tout">Tout mettre dans la playlist</button></div>
+    <ul class="liste catalogue" id="catalogue"></ul>
+    <button class="b" id="plus" hidden>Afficher la suite</button>
+  </section>
+
+  <section class="page deux" id="monde" role="tabpanel" aria-labelledby="t-monde" hidden>
+    <div>
       <h2>Équipes</h2>
       <ul class="liste" id="equipes"></ul>
       <form id="f-equipe" class="ligne"><input id="e-nom" maxlength="20" autocomplete="off" aria-label="Nom de l'équipe" placeholder="Nom de l'équipe"><button class="b">Ajouter</button></form>
+    </div>
+    <div>
       <h2>Joueurs</h2>
       <ul class="liste" id="joueurs"></ul>
       <form id="f-joueur" class="ligne"><input id="j-nom" maxlength="20" autocomplete="off" required aria-label="Nom d'un joueur sans téléphone" placeholder="Joueur sans téléphone"><button class="b">Ajouter</button></form>
-    </section>
-    <section>
+    </div>
+  </section>
+
+  <section class="page deux" id="regles" role="tabpanel" aria-labelledby="t-regles" hidden>
+    <div>
       <h2>Règles</h2>
       <label class="reglage">Points par bonne réponse<input id="r-points" type="number" min="1" max="100" inputmode="numeric"></label>
       <label class="reglage">Blocage après une erreur, en secondes<input id="r-blocage" type="number" min="0" max="60" inputmode="numeric"></label>
       <button class="b" id="zero">Remettre les scores à zéro</button>
+      <h2>Nouvelle soirée</h2>
+      <p class="note">Retire les joueurs et remet les scores à zéro. La bibliothèque, la playlist et les équipes restent.</p>
+      <button class="b" id="soiree"></button>
+    </div>
+    <div>
       <div id="bloc-tele">
-        <h2>Télécommande</h2><br>
-        <p class="note">Pour piloter la partie depuis ton téléphone. Garde ce code pour toi&nbsp;: il donne tous les droits sur la partie.</p><br>
+        <h2>Télécommande</h2>
+        <p class="note">Pour piloter la partie et remplir la bibliothèque depuis ton téléphone. Garde ce code pour toi&nbsp;: il donne tous les droits.</p>
         <button class="b" id="voir-tele">Afficher le QR code de la télécommande</button>
         <div class="qr" id="qr-tele" hidden></div>
       </div>
-      <button class="lien" id="quitter">Créer une autre partie</button>
-    </section>
-  </div>
+      <h2>Copie de la bibliothèque</h2>
+      <p class="note">Garde un fichier de sauvegarde, ou recharge celui d'une autre partie.</p>
+      <div class="actions"><button class="b" id="exporter">Télécharger</button><button class="b" id="importer">Charger un fichier</button><input type="file" id="fichier" accept=".json,application/json" hidden></div>
+      <p class="info" id="i-info" role="status"></p>
+    </div>
+  </section>
 </div>
 <script src="qrcode.js"></script>
 <script src="commun.js"></script>
+<script src="bibliotheque.js"></script>
 <script src="hote.js"></script>
 </body>
 </html>
