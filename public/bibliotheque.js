@@ -2,8 +2,9 @@
 /* La bibliothèque : toutes les vidéos gardées, classées par thème, tags et année. La playlist y pioche pour la soirée. */
 let videos = [], ouverte = null, montrees = 60;
 const filtre = { tags: new Set() };
-const THEMES = ["Chanson française", "Pop", "Rock", "Rap", "Disney", "Films", "Séries", "Dessins animés", "Jeux vidéo", "Publicités", "Noël"];
+const THEMES = ["Chanson française", "Pop", "Rock", "Rap", "Disney", "Films", "Séries", "Dessins animés", "Jeux vidéo", "Publicités", "Noël", "Culture générale"];
 const plat = sansAccent;
+const CULTURE = "Culture générale", estCulture = v => plat(v.theme) === plat(CULTURE);
 const alpha = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
 
 /* ---- Périodes : « 1985 », « 1980-1995 », « années 80 », « 90s » ---- */
@@ -26,7 +27,7 @@ const lireTags = t => [...new Set(t.split(/[,;#\n]/).map(x => x.trim().toLowerCa
 function resultats() {
   const mots = plat($("q").value).split(/\s+/).filter(Boolean), theme = $("q-theme").value, ep = $("q-epoque").value, tri = $("q-tri").value;
   const r = videos.filter(v => {
-    if (theme && (theme === "-" ? v.theme : plat(v.theme) !== theme && !v.tags.some(t => plat(t) === theme))) return false;
+    if (theme === "+musique" ? estCulture(v) : theme && (theme === "-" ? v.theme : plat(v.theme) !== theme && !v.tags.some(t => plat(t) === theme))) return false;
     if (ep && (ep === "-" ? v.de != null : v.de == null || v.de > +ep + 9 || v.a < +ep)) return false;
     for (const t of filtre.tags) if (!v.tags.includes(t)) return false;
     const fiche = plat([v.titre, v.theme, ...v.tags, direPeriode(v)].join(" "));
@@ -56,7 +57,7 @@ function afficherFiltres() {
     if (v.de != null) for (let d = v.de - v.de % 10; d <= v.a; d += 10) epoques.add(d);
   }
   const tries = [...themes].sort((x, y) => alpha.compare(x[1], y[1]));
-  options($("q-theme"), [["", "Tous"], ...tries, ...(videos.some(v => !v.theme) && tries.length ? [["-", "Sans thème"]] : [])]);
+  options($("q-theme"), [["", "Tous"], ...(videos.some(estCulture) && !videos.every(estCulture) ? [["+musique", "Musique (tout sauf culture générale)"]] : []), ...tries, ...(videos.some(v => !v.theme) && tries.length ? [["-", "Sans thème"]] : [])]);
   options($("q-epoque"), [["", "Toutes"], ...[...epoques].sort((x, y) => x - y).map(d => [String(d), nomDecennie(d)]), ...(videos.some(v => v.de == null) && epoques.size ? [["-", "Sans année"]] : [])]);
   $("themes").replaceChildren(...[...new Map([...THEMES.map(t => [plat(t), t]), ...themes]).values()].sort(alpha.compare).map(t => new Option("", t)));
   for (const t of filtre.tags) if (!compte.has(t)) filtre.tags.delete(t);
@@ -77,7 +78,7 @@ function afficherBiblio() {
   const n = r.length + (r.length > 1 ? " vidéos" : " vidéo");
   $("b-compte").textContent = !videos.length ? "La bibliothèque est vide. Colle un lien YouTube pour commencer."
     : actif ? (r.length ? n + " sur " + videos.length : "Aucune vidéo ne correspond.") : n;
-  $("bloc-depart").hidden = !!videos.length;
+  afficherLots();
   $("effacer").hidden = !actif;
   $("tout").hidden = !nouveaux; $("tout").textContent = actif ? "Mettre ces vidéos dans la playlist" : "Tout mettre dans la playlist";
   $("plus").hidden = r.length <= montrees;
@@ -173,15 +174,31 @@ $("f-video").onsubmit = async e => {
   info.textContent = [ajouts.length ? ajouts.length + (ajouts.length > 1 ? " vidéos ajoutées" : " vidéo ajoutée") + (lues ? ", " + (lues === ajouts.length ? (lues > 1 ? "classées" : "classée") : lues + (lues > 1 ? " classées" : " classée")) + " d'après le titre" : "") : "Aucune vidéo ajoutée", ...mots].join(". ") + ".";
 };
 
-/* ---- Sélection de départ ---- */
-$("depart").onclick = async () => {
-  $("depart").disabled = true;
-  try {
-    const l = await (await fetch("/selection.json")).json(), v = l.map(([yt, titre]) => ({ yt, ...completer(titre, "", [], null).fiche }));
-    for (let i = 0; i < v.length; i += 50) dire({ t: "videos+", videos: v.slice(i, i + 50) });
-    $("ajout").open = false; $("v-info").textContent = v.length + " vidéos chargées, classées d'après leur titre.";
-  } catch { $("v-info").textContent = "La sélection n'a pas pu être chargée. Réessaie."; }
-  $("depart").disabled = false;
+/* ---- Vidéos toutes prêtes : on n'ajoute que celles qui manquent ---- */
+let lots = null, charge = false;
+const LOTS = { musique: "blind tests musicaux", culture: "quiz de culture générale" };
+const manquantes = nom => { const la = new Set(videos.map(v => v.yt)); return lots[nom].filter(([yt]) => !la.has(yt)); };
+fetch("/selection.json").then(r => r.json()).then(l => { lots = l; if (etat) afficherLots(); }, () => {});
+function afficherLots() {
+  let reste = 0;
+  for (const nom in LOTS) {
+    const n = lots ? manquantes(nom).length : 0;
+    reste += n; $("lot-" + nom).hidden = !n; $("lot-" + nom).disabled = charge;
+    $("lot-" + nom).textContent = "Ajouter " + n + " " + LOTS[nom];
+  }
+  $("bloc-depart").hidden = !reste;
+}
+for (const nom in LOTS) $("lot-" + nom).onclick = async () => {
+  const v = manquantes(nom).map(([yt, titre, tags]) => ({ yt, ...completer(titre, nom === "culture" ? CULTURE : "", tags || [], null).fiche }));
+  charge = true; afficherLots();
+  for (let i = 0; i < v.length; i += 50) dire({ t: "videos+", videos: v.slice(i, i + 50) });
+  for (let i = 0; i < 50 && manquantes(nom).length; i++) await new Promise(r => setTimeout(r, 100));
+  charge = false;
+  const n = v.length - manquantes(nom).length;
+  $("ajout").open = false;
+  if (n) { $("effacer").onclick(); $("q-theme").value = nom === "culture" ? plat(CULTURE) : videos.some(estCulture) ? "+musique" : ""; chercher(); }
+  afficherLots();
+  $("v-info").textContent = n ? n + " vidéos ajoutées à la bibliothèque. Choisis celles de ce soir, ou mets-les toutes dans la playlist." : "Rien n'a été ajouté. Vérifie la connexion et réessaie.";
 };
 
 /* ---- Sauvegarde ---- */
