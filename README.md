@@ -7,9 +7,9 @@ Le HTTPS est obligatoire en ligne : sans lui, les téléphones ne peuvent pas s'
 
 ## Installer avec Traefik (Docker Manager de Hostinger)
 
-    TRAEFIK_HOST=mon-domaine.fr docker compose -p blind-test up -d --build
+    DOMAINE=jeu.mon-domaine.fr docker compose -p blind-test up -d --build
 
-Le jeu répond sur `https://blind-test.mon-domaine.fr`. Le domaine doit pointer vers le VPS.
+Le jeu répond sur `https://jeu.mon-domaine.fr`. Le sous-domaine doit pointer vers le VPS.
 Le réseau `traefik-proxy` et le certificat `letsencrypt` doivent déjà exister.
 
 ## Installer avec Nginx
