@@ -1,18 +1,38 @@
-# Hostinger Docker Manager avec Traefik : le jeu répond sur https://<DOMAINE>
+# VPS avec nginx-proxy et acme-companion sur le réseau « web » : adresse et certificat HTTPS sont automatiques.
+# Le code vient de GitHub, à la version VERSION (un commit). Changer VERSION puis redéployer met le jeu à jour.
 services:
   blind-test:
-    build: .
+    image: node:22-alpine
+    container_name: blind-test
     restart: unless-stopped
+    init: true
+    environment:
+      VERSION: ${VERSION:?commit a installer}
+      VIRTUAL_HOST: ${DOMAINE:?adresse du jeu, sans https}
+      VIRTUAL_PORT: "8787"
+      LETSENCRYPT_HOST: ${DOMAINE}
+      HOTE: 0.0.0.0
+      PORT: "8787"
+      DONNEES: /donnees
+    expose: ["8787"]
     volumes: ["parties:/donnees"]
-    networks: [traefik-proxy]
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=Host(`${DOMAINE:?adresse du jeu, sans https}`)"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls.certresolver=letsencrypt"
-      - "traefik.http.services.${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=8787"
+    networks: [web]
+    mem_limit: 512m
+    command:
+      - sh
+      - -ec
+      - |
+        if [ ! -f /app/.pret ]; then
+          rm -rf /app && mkdir -p /app && cd /app
+          wget -qO /tmp/jeu.tgz "https://codeload.github.com/michaelviala/Ikarao/tar.gz/$$VERSION"
+          tar xzf /tmp/jeu.tgz --strip-components=1
+          npm ci --omit=dev --no-audit --no-fund
+          touch .pret
+        fi
+        cd /app && chown -R node:node /donnees
+        exec su node -s /bin/sh -c "exec node server.js"
 volumes:
   parties:
 networks:
-  traefik-proxy:
+  web:
     external: true

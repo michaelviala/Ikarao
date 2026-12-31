@@ -5,12 +5,11 @@ Le premier qui appuie met la vidéo en pause, et son bouton s'allume.
 
 Le HTTPS est obligatoire en ligne : sans lui, les téléphones ne peuvent pas s'inscrire.
 
-## Installer avec Traefik (Docker Manager de Hostinger)
+## Installer sur un VPS qui a déjà nginx-proxy et acme-companion
 
-    DOMAINE=jeu.mon-domaine.fr docker compose -p blind-test up -d --build
+    DOMAINE=jeu.mon-domaine.fr VERSION=$(git rev-parse HEAD) docker compose -p blind-test up -d
 
-Le jeu répond sur `https://jeu.mon-domaine.fr`. Le sous-domaine doit pointer vers le VPS.
-Le réseau `traefik-proxy` et le certificat `letsencrypt` doivent déjà exister.
+Le sous-domaine doit pointer vers le VPS. Pour mettre à jour, relancer la commande avec le nouveau commit : les parties sont gardées.
 
 ## Installer avec Nginx
 
