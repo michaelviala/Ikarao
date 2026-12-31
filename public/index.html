@@ -54,9 +54,11 @@
         <label>Année ou période<input id="a-periode" maxlength="20" autocomplete="off" placeholder="1985, années 80"></label>
         <label class="large">Tags, séparés par des virgules<input id="a-tags" maxlength="200" autocomplete="off" placeholder="générique, facile, enfants"></label>
         <label class="case large"><input type="checkbox" id="a-file" checked>Mettre aussi dans la playlist de la soirée</label>
+        <p class="large">Laisse le thème, l'année et les tags vides : ils sont remplis d'après le titre quand il les indique.</p>
         <button class="b fort">Ajouter</button>
       </form>
     </details>
+    <div class="ligne" id="bloc-depart" hidden><p class="grandit">Pas envie de chercher ? Commence avec des blind tests déjà classés.</p><button class="b" id="depart">Charger la sélection de départ</button></div>
     <p class="info" id="v-info" role="status"></p>
     <datalist id="themes"></datalist>
     <div class="filtres" id="filtres">
@@ -110,6 +112,7 @@
 </div>
 <script src="qrcode.js"></script>
 <script src="commun.js"></script>
+<script src="classer.js"></script>
 <script src="bibliotheque.js"></script>
 <script src="hote.js"></script>
 </body>

@@ -39,3 +39,4 @@ Dans le bloc `server` HTTPS du sous-domaine :
 - `test/partie.mjs` : une soirée jouée de bout en bout dans Chrome, avec un lecteur YouTube simulé.
 - `server.js` : le serveur. `public/index.html`, `hote.js`, `bibliotheque.js` : télé et télécommande. `public/jouer.html`, `jouer.js` : le buzzer.
 - `public/qrcode.js` : QR Code Generator, Kazuhiko Arase, licence MIT.
+- `public/classer.js` lit le thème, l'époque et les tags dans les titres. `public/selection.json` : la sélection de départ (identifiant YouTube, titre).

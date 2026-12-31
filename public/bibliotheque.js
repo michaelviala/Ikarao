@@ -3,7 +3,7 @@
 let videos = [], ouverte = null, montrees = 60;
 const filtre = { tags: new Set() };
 const THEMES = ["Chanson française", "Pop", "Rock", "Rap", "Disney", "Films", "Séries", "Dessins animés", "Jeux vidéo", "Publicités", "Noël"];
-const plat = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const plat = sansAccent;
 const alpha = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
 
 /* ---- Périodes : « 1985 », « 1980-1995 », « années 80 », « 90s » ---- */
@@ -17,7 +17,6 @@ function periode(t) { // null : vide ; undefined : pas compris
   const de = m[1].length === 4 ? +m[1] : +m[1] + (+m[1] < 30 ? 2000 : 1900);
   return de >= 1900 && de <= 2090 ? { de, a: de + 9 } : undefined;
 }
-function periodeDuTitre(titre) { const m = plat(titre).match(/annees?\s*(\d{3}0|\d0)\b/); return m && periode(m[1].length === 4 ? "annees " + m[1] : m[1]) || null; }
 const decennie = v => v.de % 10 === 0 && v.a === v.de + 9;
 const nomDecennie = d => "Années " + (d < 2000 ? d - 1900 : d);
 const direPeriode = v => v.de == null ? "" : decennie(v) ? nomDecennie(v.de) : v.de === v.a ? String(v.de) : v.de + "-" + v.a;
@@ -27,7 +26,7 @@ const lireTags = t => [...new Set(t.split(/[,;#\n]/).map(x => x.trim().toLowerCa
 function resultats() {
   const mots = plat($("q").value).split(/\s+/).filter(Boolean), theme = $("q-theme").value, ep = $("q-epoque").value, tri = $("q-tri").value;
   const r = videos.filter(v => {
-    if (theme && (theme === "-" ? v.theme : plat(v.theme) !== theme)) return false;
+    if (theme && (theme === "-" ? v.theme : plat(v.theme) !== theme && !v.tags.some(t => plat(t) === theme))) return false;
     if (ep && (ep === "-" ? v.de != null : v.de == null || v.de > +ep + 9 || v.a < +ep)) return false;
     for (const t of filtre.tags) if (!v.tags.includes(t)) return false;
     const fiche = plat([v.titre, v.theme, ...v.tags, direPeriode(v)].join(" "));
@@ -49,7 +48,11 @@ function afficherFiltres() {
   const themes = new Map(), compte = new Map(), epoques = new Set();
   for (const v of videos) {
     if (v.theme && !themes.has(plat(v.theme))) themes.set(plat(v.theme), v.theme);
-    for (const t of v.tags) compte.set(t, (compte.get(t) || 0) + 1);
+    for (const t of v.tags) {
+      compte.set(t, (compte.get(t) || 0) + 1);
+      const r = REPERES.find(([n]) => plat(n) === plat(t)); // « Films & Séries » se retrouve aussi au thème Séries
+      if (r && !themes.has(plat(t))) themes.set(plat(t), r[0]);
+    }
     if (v.de != null) for (let d = v.de - v.de % 10; d <= v.a; d += 10) epoques.add(d);
   }
   const tries = [...themes].sort((x, y) => alpha.compare(x[1], y[1]));
@@ -74,6 +77,7 @@ function afficherBiblio() {
   const n = r.length + (r.length > 1 ? " vidéos" : " vidéo");
   $("b-compte").textContent = !videos.length ? "La bibliothèque est vide. Colle un lien YouTube pour commencer."
     : actif ? (r.length ? n + " sur " + videos.length : "Aucune vidéo ne correspond.") : n;
+  $("bloc-depart").hidden = !!videos.length;
   $("effacer").hidden = !actif;
   $("tout").hidden = !nouveaux; $("tout").textContent = actif ? "Mettre ces vidéos dans la playlist" : "Tout mettre dans la playlist";
   $("plus").hidden = r.length <= montrees;
@@ -138,6 +142,11 @@ function identifiants(texte) { // tous les liens YouTube trouvés dans le texte 
   }
   return [...new Set(trouves)];
 }
+function completer(titre, theme, tags, p) { // ce que tu écris passe avant ce qui est lu dans le titre
+  const c = classer(titre);
+  return { trouve: !!(!theme && c.theme || !p && c.de || c.tags.length),
+    fiche: { titre, theme: theme || c.theme, tags: [...new Set([...tags, ...c.tags])].filter(t => plat(t) !== plat(theme)), ...(p || { de: c.de, a: c.a }) } };
+}
 $("a-periode").oninput = () => $("a-periode").setCustomValidity("");
 $("f-video").onsubmit = async e => {
   e.preventDefault();
@@ -146,6 +155,7 @@ $("f-video").onsubmit = async e => {
   if (!ids.length) { info.textContent = /list=/.test(texte) ? "Les playlists YouTube ne sont pas acceptées : colle les liens des vidéos." : "Ce n'est pas un lien de vidéo YouTube."; return; }
   const theme = $("a-theme").value, tags = lireTags($("a-tags").value), file = $("a-file").checked;
   const envoi = e.submitter; if (envoi) envoi.disabled = true;
+  let lues = 0;
   const ajouts = [], mots = [], connues = new Map(videos.map(v => [v.yt, v]));
   for (const [i, yt] of ids.entries()) {
     info.textContent = "Lecture des titres, " + (i + 1) + " sur " + ids.length + "…";
@@ -153,12 +163,25 @@ $("f-video").onsubmit = async e => {
     let r = {}; try { r = await (await fetch("/api/titre?v=" + yt)).json(); } catch {}
     if (r.statut === 404 || r.statut === 400) { mots.push(yt + " est introuvable sur YouTube"); continue; }
     if (r.statut === 401) mots.push(yt + " risque de ne se lire que sur YouTube");
-    ajouts.push({ yt, titre: r.titre || "", theme, tags, ...(p || periodeDuTitre(r.titre || "")) });
+    const lu = completer(r.titre || "", theme, tags, p);
+    if (lu.trouve) lues++;
+    ajouts.push({ yt, ...lu.fiche });
   }
   if (envoi) envoi.disabled = false;
   for (let i = 0; i < ajouts.length; i += 50) dire({ t: "videos+", file, videos: ajouts.slice(i, i + 50) });
   if (ajouts.length) $("liens").value = "";
-  info.textContent = [ajouts.length ? ajouts.length + (ajouts.length > 1 ? " vidéos ajoutées" : " vidéo ajoutée") : "Aucune vidéo ajoutée", ...mots].join(". ") + ".";
+  info.textContent = [ajouts.length ? ajouts.length + (ajouts.length > 1 ? " vidéos ajoutées" : " vidéo ajoutée") + (lues ? ", " + (lues === ajouts.length ? (lues > 1 ? "classées" : "classée") : lues + (lues > 1 ? " classées" : " classée")) + " d'après le titre" : "") : "Aucune vidéo ajoutée", ...mots].join(". ") + ".";
+};
+
+/* ---- Sélection de départ ---- */
+$("depart").onclick = async () => {
+  $("depart").disabled = true;
+  try {
+    const l = await (await fetch("/selection.json")).json(), v = l.map(([yt, titre]) => ({ yt, ...completer(titre, "", [], null).fiche }));
+    for (let i = 0; i < v.length; i += 50) dire({ t: "videos+", videos: v.slice(i, i + 50) });
+    $("ajout").open = false; $("v-info").textContent = v.length + " vidéos chargées, classées d'après leur titre.";
+  } catch { $("v-info").textContent = "La sélection n'a pas pu être chargée. Réessaie."; }
+  $("depart").disabled = false;
 };
 
 /* ---- Sauvegarde ---- */

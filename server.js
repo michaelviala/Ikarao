@@ -245,7 +245,7 @@ for (const f of fs.readdirSync(DONNEES)) if (/^[A-Z]{4}\.json$/.test(f)) {
 }
 
 /* ---- Pages et API ---- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".json": "application/json" };
 const pages = new Map(fs.readdirSync(path.join(__dirname, "public")).map(f => ["/" + f, { type: TYPES[path.extname(f)], corps: fs.readFileSync(path.join(__dirname, "public", f)) }]));
 pages.set("/", pages.get("/index.html")); pages.set("/jouer", pages.get("/jouer.html"));
 
