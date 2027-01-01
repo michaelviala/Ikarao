@@ -55,6 +55,7 @@ class Partie {
     const { points = 1, blocage = 10, mode = "relance", secondes = 5, max = 3, malus = 1 } = etat.reglages;
     etat.reglages = { points, blocage, mode: etat.regles >= 2 ? mode : "relance", secondes, max, malus }; etat.regles = 2; // les parties d'avant le 1er janvier 2027 passent à la nouvelle règle
     if (etat.phase === "buzz") { etat.phase = "pause"; etat.buzz = null; } // serveur relancé pendant une réponse
+    if (etat.phase === "reponses" && etat.reglages.mode !== "fin") { etat.phase = "pause"; etat.reponses = []; } // arrêt propre à l'autre règle
     etat.reponses ??= []; etat.manche ??= 0; etat.depart ??= 0; etat.arret ??= 0; // les buzz de la question en cours, et son chronomètre
     this.e = etat; this.prises = new Set(); this.minuteur = null;
   }
