@@ -33,16 +33,17 @@ function afficher() {
   $("mot").textContent = aMoi ? "À TOI" : "BUZZ";
   clearInterval(tic);
   if (fin) return sequence(ma, aMoi);
-  $("mot").classList.remove("temps");
+  $("mot").classList.remove("temps", "chrono");
   if (etat.reglages.mode === "relance") return relance(j, camp, buzz, aMoi);
   const dire = () => {
     if (appui) return; // buzz parti, on attend le verdict du serveur
     $("dome").classList.remove("envoye");
     const reste = Math.ceil((finBlocage - Date.now()) / 1000), libre = etat.phase === "lecture" && reste <= 0;
     $("dome").disabled = !libre;
+    if (!aMoi) { $("mot").textContent = reste > 0 ? reste : "BUZZ"; $("mot").classList.toggle("chrono", reste > 0); }
     const phrase = aMoi ? "À toi de répondre !"
       : etat.phase === "buzz" ? (buzz ? buzz.nom : "Quelqu'un") + " répond…"
-      : reste > 0 ? "Raté ! Encore " + reste + " s"
+      : reste > 0 ? "Raté ! Tu pourras rebuzzer dans " + reste + " s"
       : libre ? "Buzze dès que tu as trouvé !"
       : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
     if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
@@ -82,8 +83,8 @@ function relance(j, camp, buzz, aMoi) {
     if (aMoi && fin) $("mot").textContent = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
     const phrase = aMoi ? "Dis ta réponse !"
       : etat.phase === "buzz" ? (buzz ? buzz.nom : "Quelqu'un") + " répond…"
-      : deja ? (deja.id === j.id ? "Réponse donnée, attends la solution" : "Ton équipe a déjà répondu")
-      : plein ? "Plus de buzz sur cet extrait"
+      : deja ? (deja.id === j.id ? "Réponse donnée. Tu pourras rebuzzer à l'extrait suivant" : "Ton équipe a répondu. À vous au prochain extrait")
+      : plein ? "Plus de buzz. Rendez-vous à l'extrait suivant"
       : libre ? (etat.reponses.length ? "Une autre réponse ? Buzze !" : "Buzze dès que tu as trouvé !")
       : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
     if ($("dit").textContent !== phrase) $("dit").textContent = phrase;

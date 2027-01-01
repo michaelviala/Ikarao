@@ -22,7 +22,7 @@ await act('Lancer la partie');await w(400);await buzz(lea);
 // pause, compte à rebours, reprise seule
 assert.equal(await P(),2);assert.match(await tv.textContent('#dit'),/Léa répond/);assert(await tv.isVisible('#compte'));assert.match(await dit(lea),/Dis ta réponse/);assert.match(await lea.textContent('#mot'),/^[12]$/);assert.match(await dit(max),/Léa répond/);
 await tv.evaluate(()=>scrollTo(0,0));await tv.screenshot({path:I+'/n-buzz.png'});await lea.screenshot({path:I+'/n-tel.png'});
-await w(2100);assert.equal(await P(),1);assert(await tv.isHidden('#compte'));assert.match(await dit(lea),/attends la solution/);assert.match(await dit(paul),/équipe a déjà/);assert(await paul.isDisabled('#dome'));assert.match(await dit(max),/autre réponse/);
+await w(2100);assert.equal(await P(),1);assert(await tv.isHidden('#compte'));assert.match(await dit(lea),/rebuzzer à l'extrait suivant/);assert.match(await dit(paul),/équipe a répondu/);assert(await paul.isDisabled('#dome'));assert.match(await dit(max),/autre réponse/);
 // second buzz, relancé à la main ; limite atteinte
 await buzz(max);assert.equal(await P(),2);await act('Relancer');await w(200);assert.equal(await P(),1);await tv.screenshot({path:I+'/n-qui.png'});
 const r=await mk(ctx);await r.goto(B+'/#tele.'+code+'.'+jeton);await r.waitForSelector('#actions .nom');await r.screenshot({path:I+'/n-tele.png'});assert(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

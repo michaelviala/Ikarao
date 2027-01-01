@@ -31,6 +31,7 @@ await tv.evaluate(()=>scrollTo(0,0));await tv.screenshot({path:(process.env.IMAG
 await tv.click('#actions >> text=Faux');await w(400);
 assert.equal(await tv.evaluate(()=>P.s),1);console.log('après erreur',await Promise.all(ph.map((_,i)=>dit(i))));
 if(g<2){assert(await dis(0)&&await dis(1))}
+assert.match(await dit(g),/rebuzzer dans \d+ s/);assert.match(await ph[g].textContent('#mot'),/^\d+$/);await ph[g].screenshot({path:(process.env.IMAGES||'/tmp')+'/chrono.png'});assert.equal(await ph[g].evaluate(()=>{const p=document.querySelector('.jeu');return p.scrollHeight<=innerHeight+1}),true);
 const o=g===3?2:3;await ph[o].locator('#dome').tap();await w(300);await tv.click('#actions >> text=Juste');await tv.evaluate(()=>scrollTo(0,0));await w(150);await tv.screenshot({path:(process.env.IMAGES||'/tmp')+'/8.png'});await w(300);
 assert.equal(await ph[o].textContent('#score'),'1');assert(!await dis(g));
 // reconnexion + rechargement
@@ -43,6 +44,7 @@ const r=await mk(ctx);await r.goto(B+'/#tele.'+code+'.'+jeton);await w(500);
 await ph[2].locator('#dome').tap();await w(300);await r.screenshot({path:(process.env.IMAGES||'/tmp')+'/5.png'});await r.evaluate(()=>scrollTo(0,500));await r.screenshot({path:(process.env.IMAGES||'/tmp')+'/5.png'});await r.click('text=Annuler');await w(300);
 await r.click('#actions >> text=Pause');await w(300);assert.equal(await tv.evaluate(()=>P.s),2);assert(await dis(2));
 await r.click('#actions >> text=Vidéo suivante');await w(300);
+await tv.evaluate(()=>dire({t:'reglages',blocage:1}));await ph[2].locator('#dome').tap();await w(300);await tv.click('#actions >> text=Faux');await w(1400);assert.equal(await ph[2].textContent('#mot'),'BUZZ');assert(!await dis(2));
 await tv.evaluate(()=>P.set(0));await w(300);console.log('fin:',await tv.textContent('#dit'),await dit(0));
 // joueur manuel, retrait, mauvais jeton, plein écran
 await page('monde');await tv.fill('#j-nom','Mamie');await tv.click('#f-joueur button');await w(200);
