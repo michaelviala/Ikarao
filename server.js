@@ -50,8 +50,11 @@ function retard(ws) { const l = [...(ws.trajets || [])].sort((x, y) => x - y); r
 
 class Partie {
   constructor(etat) {
+    // mode « relance » (habituel) : le buzz met en pause, on répond à l'oral, la vidéo repart et donne la solution, puis l'animateur touche le nom de celui qui avait juste.
     // mode « fin » : la vidéo continue, chaque buzz est noté avec son temps, on répond à l'oral à l'arrêt. Mode « pause » : le premier buzz arrête la vidéo.
-    const { points = 1, blocage = 10, mode = "fin" } = etat.reglages; etat.reglages = { points, blocage, mode };
+    const { points = 1, blocage = 10, mode = "relance", secondes = 5, max = 3, malus = 1 } = etat.reglages;
+    etat.reglages = { points, blocage, mode: etat.regles >= 2 ? mode : "relance", secondes, max, malus }; etat.regles = 2; // les parties d'avant le 1er janvier 2027 passent à la nouvelle règle
+    if (etat.phase === "buzz") { etat.phase = "pause"; etat.buzz = null; } // serveur relancé pendant une réponse
     etat.reponses ??= []; etat.manche ??= 0; etat.depart ??= 0; etat.arret ??= 0; // les buzz de la question en cours, et son chronomètre
     this.e = etat; this.prises = new Set(); this.minuteur = null;
   }
@@ -84,7 +87,7 @@ class Partie {
     const presents = new Set(infos.map(i => i.joueur));
     const bloque = c => Math.max(0, (c.bloque || 0) - maintenant);
     const commun = {
-      t: "etat", code: e.code, phase: e.phase, buzz: e.buzz, reglages: e.reglages, manche: e.manche, reponses: e.reponses, tour: this.tour(),
+      t: "etat", code: e.code, phase: e.phase, buzz: e.buzz, reglages: e.reglages, manche: e.manche, reponses: e.reponses, tour: this.tour(), bilan: e.bilan || null, defaire: !!e.defaire, reste: e.phase === "buzz" && this.limite ? Math.max(0, this.limite - maintenant) : null,
       equipes: e.equipes.map(q => ({ id: q.id, nom: q.nom, couleur: q.couleur, score: q.score, bloque: bloque(q) })),
       joueurs: e.joueurs.map(j => ({ id: j.id, nom: j.nom, couleur: j.couleur, score: j.score, equipe: j.equipe, manuel: !j.cle, present: presents.has(j.id), bloque: bloque(this.camp(j)) }))
     };
@@ -157,12 +160,20 @@ class Partie {
       this.e.reponses.sort((x, y) => x.temps - y.temps);
       return true;
     }
+    if (this.e.reglages.mode === "relance") { // une réponse par équipe (ou joueur seul) et par extrait
+      const e = this.e, c = this.camp(j), s = e.reglages.secondes, manche = e.manche;
+      if (e.reponses.length >= e.reglages.max || e.reponses.some(r => this.camp(e.joueurs.find(x => x.id === r.id)) === c)) return false;
+      this.arreter(); e.reponses.push({ id: j.id, temps: Math.max(0, e.arret - e.depart), faux: false }); e.defaire = null;
+      clearTimeout(this.compte); this.limite = s ? Date.now() + s * 1000 : 0;
+      if (s) this.compte = setTimeout(() => { if (e.phase === "buzz" && e.buzz === j.id && e.manche === manche) { this.relancer(); this.diffuser(); this.garder(); } }, s * 1000);
+    }
     this.e.phase = "buzz";
     this.e.buzz = j.id;
     return true;
   }
 
-  question() { const e = this.e; e.reponses = []; e.manche++; e.parti = false; e.depart = e.arret = Date.now(); }
+  relancer() { clearTimeout(this.compte); this.limite = 0; this.e.buzz = null; this.repartir(); }
+  question() { const e = this.e; clearTimeout(this.compte); this.limite = 0; e.bilan = e.defaire = null; e.reponses = []; e.manche++; e.parti = false; e.depart = e.arret = Date.now(); }
   arreter() { if (this.e.phase === "lecture") this.e.arret = Date.now(); } // le chronomètre s'arrête avec la vidéo
   repartir() { if (this.e.phase !== "lecture") this.e.depart += Date.now() - this.e.arret; this.e.phase = "lecture"; }
 
@@ -185,6 +196,8 @@ class Partie {
 
   debloquer() { for (const c of [...this.e.equipes, ...this.e.joueurs]) c.bloque = 0; }
 
+  gagner(gains, sens) { for (const [qui, n] of gains) { const c = [...this.e.equipes, ...this.e.joueurs].find(x => x.id === qui); if (c) c.score += sens * n; } }
+
   commande(m) {
     const e = this.e, j = e.joueurs.find(x => x.id === m.id), q = e.equipes.find(x => x.id === m.id);
     switch (m.t) {
@@ -198,6 +211,18 @@ class Partie {
       // Mode « fin » : arrêter pour écouter les réponses, ou passer à la question suivante
       case "montrer": if (e.reglages.mode !== "fin" || !e.courant || ["buzz", "reponses"].includes(e.phase)) return false; this.arreter(); e.phase = "reponses"; return true;
       case "question": if (e.reglages.mode !== "fin" || m.manche !== e.manche || !["lecture", "reponses"].includes(e.phase)) return false; this.question(); if (e.phase === "lecture") e.parti = true; e.phase = "lecture"; return true;
+      // Mode « relance »
+      case "relancer": if (e.reglages.mode !== "relance" || e.phase !== "buzz") return false; this.relancer(); return true;
+      case "attendre": if (e.phase !== "buzz" || !this.limite) return false; clearTimeout(this.compte); this.limite = 0; return true;
+      case "oublier": if (e.reglages.mode !== "relance" || e.phase !== "buzz") return false; e.reponses = e.reponses.filter(r => r.id !== e.buzz); this.relancer(); return true;
+      case "trancher": { // la solution est connue : le gagnant marque, ceux qui ont répondu avant lui se sont trompés ; sans gagnant, tous se sont trompés
+        const i = m.id ? e.reponses.findIndex(r => r.id === m.id) : e.reponses.length;
+        if (e.reglages.mode !== "relance" || e.phase === "buzz" || m.manche !== e.manche || !e.reponses.length || i < 0) return false;
+        const gains = e.reponses.slice(0, i + 1).map((r, k) => [this.camp(e.joueurs.find(x => x.id === r.id)).id, k === i ? e.reglages.points : -e.reglages.malus]), avant = e.reponses;
+        this.gagner(gains, 1); this.question(); e.parti = true;
+        e.bilan = { id: m.id || null }; e.defaire = { gains, reponses: avant }; return true;
+      }
+      case "defaire": { const d = e.defaire; if (!d || e.reponses.length) return false; this.gagner(d.gains, -1); this.question(); e.parti = true; e.reponses = d.reponses.filter(r => e.joueurs.some(x => x.id === r.id)); return true; }
       case "revenir": { const r = e.reponses.findLast(x => x.faux); if (!r || e.phase !== "reponses") return false; r.faux = false; return true; }
       case "pause": if (e.phase !== "lecture") return false; this.arreter(); e.phase = "pause"; return true;
       case "fin": if (["buzz", "attente", "reponses"].includes(e.phase)) return false; this.arreter(); e.phase = "attente"; return true;
@@ -211,7 +236,7 @@ class Partie {
           this.camp(j).score += e.reglages.points; this.question(); e.phase = "lecture"; return true;
         }
         const b = e.joueurs.find(x => x.id === e.buzz);
-        if (e.phase !== "buzz") return false;
+        if (e.phase !== "buzz" || e.reglages.mode !== "pause") return false;
         if (b && m.verdict === "bon") { this.camp(b).score += e.reglages.points; this.debloquer(); }
         if (b && m.verdict === "faux") this.camp(b).bloque = Date.now() + e.reglages.blocage * 1000;
         e.phase = "lecture"; e.buzz = null; return true;
@@ -242,11 +267,11 @@ class Partie {
           return true;
         }
         return false;
-      case "zero": for (const c of [...e.equipes, ...e.joueurs]) { c.score = 0; c.bloque = 0; } return true;
+      case "zero": e.defaire = null; for (const c of [...e.equipes, ...e.joueurs]) { c.score = 0; c.bloque = 0; } return true;
       case "reglages": {
-        const r = e.reglages, mode = m.mode === "fin" || m.mode === "pause" ? m.mode : r.mode;
+        const r = e.reglages, mode = ["relance", "fin", "pause"].includes(m.mode) ? m.mode : r.mode;
         if (mode !== r.mode) { this.question(); e.buzz = null; this.debloquer(); if (["buzz", "reponses"].includes(e.phase)) e.phase = "pause"; }
-        e.reglages = { mode, points: entier(m.points ?? r.points, 1, 100), blocage: entier(m.blocage ?? r.blocage, 0, 60) }; return true;
+        e.reglages = { mode, points: entier(m.points ?? r.points, 1, 100), blocage: entier(m.blocage ?? r.blocage, 0, 60), secondes: entier(m.secondes ?? r.secondes, 0, 60), max: entier(m.max ?? r.max, 1, 10), malus: entier(m.malus ?? r.malus, 0, 100) }; return true;
       }
       case "soiree": // on garde la bibliothèque et les équipes, on repart avec de nouveaux joueurs
         this.question(); e.joueurs = []; for (const c of e.equipes) { c.score = 0; c.bloque = 0; }

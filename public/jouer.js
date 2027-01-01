@@ -34,6 +34,7 @@ function afficher() {
   clearInterval(tic);
   if (fin) return sequence(ma, aMoi);
   $("mot").classList.remove("temps");
+  if (etat.reglages.mode === "relance") return relance(j, camp, buzz, aMoi);
   const dire = () => {
     if (appui) return; // buzz parti, on attend le verdict du serveur
     $("dome").classList.remove("envoye");
@@ -67,6 +68,28 @@ function sequence(ma, aMoi) {
     : libre ? "Buzze dès que tu as trouvé !"
     : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
   if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
+}
+
+/* Mode « relance » : pause au buzz, réponse à l'oral, puis la vidéo repart */
+function relance(j, camp, buzz, aMoi) {
+  const fin = etat.reste == null ? 0 : Date.now() + etat.reste, campDe = x => etat.equipes.find(q => q.id === x.equipe) || x;
+  const deja = etat.reponses.find(r => { const x = etat.joueurs.find(y => y.id === r.id); return x && campDe(x).id === camp.id; }), plein = etat.reponses.length >= etat.reglages.max;
+  const dire = () => {
+    if (appui) return;
+    $("dome").classList.remove("envoye");
+    const libre = etat.phase === "lecture" && !deja && !plein;
+    $("dome").disabled = !libre;
+    if (aMoi && fin) $("mot").textContent = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+    const phrase = aMoi ? "Dis ta réponse !"
+      : etat.phase === "buzz" ? (buzz ? buzz.nom : "Quelqu'un") + " répond…"
+      : deja ? (deja.id === j.id ? "Réponse donnée, attends la solution" : "Ton équipe a déjà répondu")
+      : plein ? "Plus de buzz sur cet extrait"
+      : libre ? (etat.reponses.length ? "Une autre réponse ? Buzze !" : "Buzze dès que tu as trouvé !")
+      : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
+    if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
+  };
+  if (aMoi && fin) tic = setInterval(dire, 100);
+  dire();
 }
 
 let equipesVues = "";

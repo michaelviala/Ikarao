@@ -1,7 +1,8 @@
 # Blind test à buzzers
 
 Un écran (télé) affiche la vidéo YouTube, les scores et un QR code. Chaque téléphone devient un buzzer.
-La vidéo continue : chaque buzz est noté avec son temps. L'animateur arrête la vidéo, écoute les réponses à l'oral en partant du plus rapide, et donne le point au premier qui a juste.
+Le buzz met la vidéo en pause et le joueur répond à l'oral. La vidéo repart seule et donne la solution : l'animateur touche alors le nom de celui qui avait juste. Ceux qui avaient répondu avant lui perdent un point.
+Autre règle possible, dans Réglages : la vidéo continue et chaque buzz est noté avec son temps. L'animateur arrête la vidéo, écoute les réponses à l'oral en partant du plus rapide, et donne le point au premier qui a juste.
 Un réglage remet l'autre règle : le premier qui appuie met la vidéo en pause et répond.
 
 Le HTTPS est obligatoire en ligne : sans lui, les téléphones ne peuvent pas s'inscrire.
@@ -36,7 +37,7 @@ Dans le bloc `server` HTTPS du sous-domaine :
 
 - Les parties sont gardées dans le volume `parties` et survivent à un redémarrage. Une partie sans vidéo, inutilisée depuis 180 jours, est effacée.
 - La bibliothèque (titres, thèmes, tags, années) appartient à la partie. L'onglet Réglages permet d'en télécharger une copie.
-- `test/partie.mjs` (pause au buzz) et `test/reponses.mjs` (on répond à la fin) : une soirée jouée de bout en bout dans Chrome, avec un lecteur YouTube simulé. `test/vues.mjs` : le nombre de vues.
+- `test/relance.mjs` (règle habituelle), `test/partie.mjs` (pause et jugement immédiat) et `test/reponses.mjs` (on répond à la fin) : une soirée jouée de bout en bout dans Chrome, avec un lecteur YouTube simulé. `test/vues.mjs` : le nombre de vues.
 - `server.js` : le serveur. `public/index.html`, `hote.js`, `bibliotheque.js` : télé et télécommande. `public/jouer.html`, `jouer.js` : le buzzer.
 - Le temps part du début de l'extrait (lancement ou reprise de la vidéo). La moitié de l'aller-retour réseau de chaque téléphone est retirée.
 - Le nombre de vues vient de l'API YouTube Data v3 : la clé Google se colle dans Réglages et reste dans le fichier de la partie, sur le serveur.

@@ -32,6 +32,7 @@
     <section class="reponses" id="bloc-reponses" aria-label="Buzz, du plus rapide au plus lent" hidden><ol id="reponses"></ol></section>
     <div class="bandeau commande">
       <p id="dit" role="status"></p>
+      <strong class="compte" id="compte" aria-label="Secondes pour répondre" hidden></strong>
       <div class="actions" id="actions"></div>
     </div>
     <aside class="cote">
@@ -99,7 +100,10 @@
     <div>
       <h2>Règles</h2>
       <label class="reglage">Points par bonne réponse<input id="r-points" type="number" min="1" max="100" inputmode="numeric"></label>
-      <label class="reglage">Quand un joueur buzze<select id="r-mode"><option value="fin">La vidéo continue</option><option value="pause">La vidéo s'arrête</option></select></label>
+      <label class="reglage">Quand un joueur buzze<select id="r-mode"><option value="relance">Pause, puis la vidéo donne la réponse</option><option value="fin">La vidéo continue, réponses à l'arrêt</option><option value="pause">Pause, et tu juges tout de suite</option></select></label>
+      <label class="reglage relance">Secondes pour répondre (0 : tu relances toi-même)<input id="r-secondes" type="number" min="0" max="60" inputmode="numeric"></label>
+      <label class="reglage relance">Réponses au plus par extrait<input id="r-max" type="number" min="1" max="10" inputmode="numeric"></label>
+      <label class="reglage relance">Points retirés par mauvaise réponse (0 : aucun)<input id="r-malus" type="number" min="0" max="100" inputmode="numeric"></label>
       <label class="reglage" id="l-blocage">Blocage après une erreur, en secondes<input id="r-blocage" type="number" min="0" max="60" inputmode="numeric"></label>
       <button class="b" id="zero">Remettre les scores à zéro</button>
       <h2>Nouvelle soirée</h2>

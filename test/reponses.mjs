@@ -13,7 +13,7 @@ const I=process.env.IMAGES||'/tmp',ctx={viewport:{width:390,height:780},hasTouch
 const tv=await mk({viewport:{width:1280,height:720}});await tv.goto(B);await tv.click('#creer');await tv.waitForSelector('#code:not(:empty)');
 const code=await tv.textContent('#code'),jeton=await tv.evaluate(()=>partie.jeton);
 const dire=m=>tv.evaluate(m=>dire(m),m),act=t=>tv.click('#actions >> text='+t);
-await dire({t:'videos+',file:true,videos:[{yt:'dQw4w9WgXcQ',titre:'A'},{yt:'9bZkp7q19f0',titre:'B'}]});await dire({t:'equipe+',nom:'Rouges'});await w(300);
+await dire({t:'videos+',file:true,videos:[{yt:'dQw4w9WgXcQ',titre:'A'},{yt:'9bZkp7q19f0',titre:'B'}]});await dire({t:'equipe+',nom:'Rouges'});await dire({t:'reglages',mode:'fin'});await w(300);
 const ph=[];
 for(const [n,t] of [['Léa',0],['Paul',0],['Max',1]]){const p=await mk(ctx);await p.goto(B+'/jouer#'+code);await p.waitForSelector('.equipe');await p.fill('#nom',n);await p.locator('.equipe').nth(t).click();await p.click('#f-nom .b');await p.waitForSelector('#dome',{state:'visible'});ph.push(p)}
 const [lea,paul,max]=ph,dit=p=>p.textContent('#dit'),noms=()=>tv.locator('#reponses b').allTextContents();
