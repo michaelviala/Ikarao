@@ -48,6 +48,7 @@ function recevoir(m) {
   if (m.t === "videos") { videos = m.videos; if (etat) { if (!tele) creerLecteur(); afficher(); } return; }
   if (m.t !== "etat") return;
   const avant = etat; etat = m;
+  for (const c of [...m.equipes, ...m.joueurs]) if (c.bloque) setTimeout(() => { c.bloque = 0; if (etat === m) afficher(); }, c.bloque);
   if (!avant) onglet(m.file.length ? "playlist" : "biblio");
   if (avant && avant.phase !== m.phase) annoncer(avant, m);
   if (avant && avant.tour && avant.phase === m.phase && avant.reponses.filter(r => r.faux).length < m.reponses.filter(r => r.faux).length) sonner([196, 147], "sawtooth");
@@ -216,7 +217,7 @@ function afficher() {
   else {
     if (relance && etat.reponses.length) {
       const manche = etat.manche;
-      etat.reponses.forEach((r, i) => { const x = bouton(i + 1 + ". " + nomDe(r), () => dire({ t: "trancher", id: r.id, manche }), "b nom"); x.style.setProperty("--camp", campDe(etat.joueurs.find(j => j.id === r.id)).couleur); b.push(x); });
+      etat.reponses.forEach((r, i) => { const x = bouton(i + 1 + ". " + nomDe(r), () => dire({ t: "trancher", rang: i, manche }), "b nom"); x.style.setProperty("--camp", campDe(etat.joueurs.find(j => j.id === r.id)).couleur); b.push(x); });
       b.push(bouton("Personne", () => dire({ t: "trancher", manche }), "b juge"));
     } else if (relance && etat.defaire) b.push(bouton("Corriger le dernier point", () => dire({ t: "defaire" })));
     if (fin && etat.courant && (etat.phase === "lecture" || etat.reponses.length)) b.push(bouton("Arrêter et répondre", () => dire({ t: "montrer" }), "b fort"));
@@ -244,7 +245,7 @@ function afficher() {
   liste("equipes", etat.equipes.map(q => [q.id, q.nom, q.score, q.couleur]), dessinerEquipes);
   liste("joueurs", [etat.joueurs.map(j => ({ ...j, bloque: 0 })), etat.equipes.map(q => [q.id, q.nom, q.couleur])], dessinerJoueurs);
   for (const [champ, v] of [["r-points", etat.reglages.points], ["r-blocage", etat.reglages.blocage], ["r-mode", etat.reglages.mode], ["r-secondes", etat.reglages.secondes], ["r-max", etat.reglages.max], ["r-malus", etat.reglages.malus]]) if (document.activeElement !== $(champ)) $(champ).value = v;
-  $("l-blocage").hidden = etat.reglages.mode !== "pause"; for (const l of document.querySelectorAll(".relance")) l.hidden = !relance;
+  $("l-blocage").hidden = fin; for (const l of document.querySelectorAll(".relance")) l.hidden = !relance;
   const v = etat.vues;
   $("cle-etat").textContent = v.souci ? SOUCIS[v.souci] || SOUCIS.reseau : v.cle ? "Clé enregistrée. Les vues sont relues une fois par jour." : "";
   $("oter-cle").hidden = !v.cle;

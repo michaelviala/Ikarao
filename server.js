@@ -161,9 +161,9 @@ class Partie {
       this.e.reponses.sort((x, y) => x.temps - y.temps);
       return true;
     }
-    if (this.e.reglages.mode === "relance") { // une réponse par équipe (ou joueur seul) et par extrait
-      const e = this.e, c = this.camp(j), s = e.reglages.secondes, manche = e.manche;
-      if (e.reponses.length >= e.reglages.max || e.reponses.some(r => this.camp(e.joueurs.find(x => x.id === r.id)) === c)) return false;
+    if (this.e.reglages.mode === "relance") { // après sa réponse, l'équipe (ou le joueur seul) attend quelques secondes avant de rebuzzer
+      const e = this.e, s = e.reglages.secondes, manche = e.manche;
+      if (e.reponses.length >= e.reglages.max) return false;
       this.arreter(); e.reponses.push({ id: j.id, temps: Math.max(0, e.arret - e.depart), faux: false }); e.defaire = null;
       clearTimeout(this.compte); this.limite = s ? Date.now() + s * 1000 : 0;
       if (s) this.compte = setTimeout(() => { if (e.phase === "buzz" && e.buzz === j.id && e.manche === manche) { this.relancer(); this.diffuser(); this.garder(); } }, s * 1000);
@@ -173,7 +173,10 @@ class Partie {
     return true;
   }
 
-  relancer() { clearTimeout(this.compte); this.limite = 0; this.e.buzz = null; this.repartir(); }
+  relancer() { clearTimeout(this.compte); this.limite = 0;
+    const j = this.e.joueurs.find(x => x.id === this.e.buzz); if (j) this.camp(j).bloque = Date.now() + this.e.reglages.blocage * 1000; // le décompte part quand la vidéo repart
+    this.e.buzz = null; this.repartir();
+  }
   question() { const e = this.e; clearTimeout(this.compte); this.limite = 0; e.bilan = e.defaire = null; e.reponses = []; e.manche++; e.parti = false; e.depart = e.arret = Date.now(); }
   arreter() { if (this.e.phase === "lecture") this.e.arret = Date.now(); } // le chronomètre s'arrête avec la vidéo
   repartir() { if (this.e.phase !== "lecture") this.e.depart += Date.now() - this.e.arret; this.e.phase = "lecture"; }
@@ -215,13 +218,13 @@ class Partie {
       // Mode « relance »
       case "relancer": if (e.reglages.mode !== "relance" || e.phase !== "buzz") return false; this.relancer(); return true;
       case "attendre": if (e.phase !== "buzz" || !this.limite) return false; clearTimeout(this.compte); this.limite = 0; return true;
-      case "oublier": if (e.reglages.mode !== "relance" || e.phase !== "buzz") return false; e.reponses = e.reponses.filter(r => r.id !== e.buzz); this.relancer(); return true;
+      case "oublier": if (e.reglages.mode !== "relance" || e.phase !== "buzz") return false; e.reponses.pop(); e.buzz = null; this.relancer(); return true;
       case "trancher": { // la solution est connue : le gagnant marque, ceux qui ont répondu avant lui se sont trompés ; sans gagnant, tous se sont trompés
-        const i = m.id ? e.reponses.findIndex(r => r.id === m.id) : e.reponses.length;
+        const i = m.rang === undefined ? e.reponses.length : Number.isInteger(m.rang) && e.reponses[m.rang] ? m.rang : -1; // par rang : un joueur peut avoir répondu deux fois
         if (e.reglages.mode !== "relance" || e.phase === "buzz" || m.manche !== e.manche || !e.reponses.length || i < 0) return false;
         const gains = e.reponses.slice(0, i + 1).map((r, k) => [this.camp(e.joueurs.find(x => x.id === r.id)).id, k === i ? e.reglages.points : -e.reglages.malus]), avant = e.reponses;
-        this.gagner(gains, 1); this.question(); e.parti = true;
-        e.bilan = { id: m.id || null }; e.defaire = { gains, reponses: avant }; return true;
+        this.gagner(gains, 1); this.question(); this.debloquer(); e.parti = true;
+        e.bilan = { id: avant[i]?.id || null }; e.defaire = { gains, reponses: avant }; return true;
       }
       case "defaire": { const d = e.defaire; if (!d || e.reponses.length) return false; this.gagner(d.gains, -1); this.question(); e.parti = true; e.reponses = d.reponses.filter(r => e.joueurs.some(x => x.id === r.id)); return true; }
       case "revenir": { const r = e.reponses.findLast(x => x.faux); if (!r || e.phase !== "reponses") return false; r.faux = false; return true; }

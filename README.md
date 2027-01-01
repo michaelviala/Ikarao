@@ -1,7 +1,7 @@
 # Blind test à buzzers
 
 Un écran (télé) affiche la vidéo YouTube, les scores et un QR code. Chaque téléphone devient un buzzer.
-Le buzz met la vidéo en pause et le joueur répond à l'oral. La vidéo repart seule et donne la solution : l'animateur touche alors le nom de celui qui avait juste. Ceux qui avaient répondu avant lui perdent un point.
+Le buzz met la vidéo en pause et le joueur répond à l'oral. La vidéo repart seule et donne la solution : l'animateur touche alors le nom de celui qui avait juste. Chaque mauvaise réponse donnée avant la sienne coûte un point. Après sa réponse, un joueur attend 10 secondes avant de pouvoir rebuzzer.
 Autre règle possible, dans Réglages : la vidéo continue et chaque buzz est noté avec son temps. L'animateur arrête la vidéo, écoute les réponses à l'oral en partant du plus rapide, et donne le point au premier qui a juste.
 Un réglage remet l'autre règle : le premier qui appuie met la vidéo en pause et répond.
 

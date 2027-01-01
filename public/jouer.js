@@ -73,23 +73,23 @@ function sequence(ma, aMoi) {
 
 /* Mode « relance » : pause au buzz, réponse à l'oral, puis la vidéo repart */
 function relance(j, camp, buzz, aMoi) {
-  const fin = etat.reste == null ? 0 : Date.now() + etat.reste, campDe = x => etat.equipes.find(q => q.id === x.equipe) || x;
-  const deja = etat.reponses.find(r => { const x = etat.joueurs.find(y => y.id === r.id); return x && campDe(x).id === camp.id; }), plein = etat.reponses.length >= etat.reglages.max;
+  const fin = etat.reste == null ? 0 : Date.now() + etat.reste, plein = etat.reponses.length >= etat.reglages.max;
   const dire = () => {
     if (appui) return;
     $("dome").classList.remove("envoye");
-    const libre = etat.phase === "lecture" && !deja && !plein;
+    const s = plein ? 0 : Math.max(0, Math.ceil((finBlocage - Date.now()) / 1000)), libre = etat.phase === "lecture" && !plein && !s;
     $("dome").disabled = !libre;
-    if (aMoi && fin) $("mot").textContent = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+    if (!aMoi) $("mot").textContent = s || "BUZZ"; else if (fin) $("mot").textContent = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+    $("mot").classList.toggle("chrono", !aMoi && s > 0);
     const phrase = aMoi ? "Dis ta réponse !"
       : etat.phase === "buzz" ? (buzz ? buzz.nom : "Quelqu'un") + " répond…"
-      : deja ? (deja.id === j.id ? "Réponse donnée. Tu pourras rebuzzer à l'extrait suivant" : "Ton équipe a répondu. À vous au prochain extrait")
-      : plein ? "Plus de buzz. Rendez-vous à l'extrait suivant"
+      : plein ? "Plus de buzz. Attends la solution"
+      : s ? "Tu pourras rebuzzer dans " + s + " s"
       : libre ? (etat.reponses.length ? "Une autre réponse ? Buzze !" : "Buzze dès que tu as trouvé !")
       : etat.phase === "pause" ? "En pause" : "La vidéo va bientôt commencer";
     if ($("dit").textContent !== phrase) $("dit").textContent = phrase;
   };
-  if (aMoi && fin) tic = setInterval(dire, 100);
+  if (aMoi && fin || j.bloque) tic = setInterval(dire, 100);
   dire();
 }
 
